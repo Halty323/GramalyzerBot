@@ -2,6 +2,7 @@
 #
 #   gramalyzer  the backend, the Telegram bot and the website   → http://localhost:8080
 #   studio      Gramalyzer Studio, the desktop app, in a browser → http://localhost:6080
+#   views       the views reader: exact view counts of every channel, private ones too (idle until set up, see below)
 #
 #   docker compose up -d --build              # both
 #   docker compose up -d --build gramalyzer   # only the bot and the website
@@ -13,6 +14,10 @@
 #
 # Every managed and watched channel is refreshed whenever a container starts or stops, and whenever the website or
 # Studio is opened or closed. See README "Docker".
+#
+# Views: the Bot API has none, so public channels are read from their t.me page. For exact views of every channel the
+# bot is in, private ones too, put TELEGRAM_API_ID and TELEGRAM_API_HASH (free at https://my.telegram.org) in .env.
+# Optionally add your own account for channels the bot isn't in: docker compose run --rm views python login.py
 #
 # PostgreSQL instead of the built-in database: add -f compose.postgres.yaml. A public server with HTTPS: deploy/VPS.md.
 
@@ -45,6 +50,7 @@ services:
       BILLING_PRO_STARS: ${BILLING_PRO_STARS:-750}
       REFRESH_STOP_BUDGET: ${REFRESH_STOP_BUDGET:-PT25S}
       BACKUP_KEEP: ${BACKUP_KEEP:-7}
+      VIEWS_READER_URL: ${VIEWS_READER_URL:-http://views:8081}
     volumes:
       - gramalyzer-data:/app/.data
       - gramalyzer-keys:/app/keys
@@ -88,8 +94,24 @@ services:
     restart: unless-stopped
     logging: *logs
 
+  views:
+    build: ./views-reader
+    image: gramalyzer-views:local
+    init: true
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      READER_USER_SESSION: ${READER_USER_SESSION:-}
+    volumes:
+      - views-data:/data
+    # no ports: only the gramalyzer container talks to it, over the compose network
+    restart: unless-stopped
+    logging: *logs
+
 volumes:
   gramalyzer-data:
   gramalyzer-keys:
   gramalyzer-backups:
   studio-data:
+  views-data:

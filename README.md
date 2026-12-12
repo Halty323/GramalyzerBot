@@ -93,6 +93,9 @@ It is also left out of Docker images, so containers are configured only through 
 | `BOT_PUBLIC_REGISTRATION` | – | `true` (default): anyone may connect a channel; can be switched later in `/admin` |
 | `BOT_DEFAULT_TIMEZONE` | – | Timezone for newly connected channels until someone sets one (default `UTC`) |
 | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | – | PostgreSQL in production. The default is a local H2 file. |
+| `VIEWS_READER_URL` | – | The views reader (see "Views for every channel"); compose sets `http://views:8081`. Empty: views from public pages only |
+| `VIEWS_READER_SECRET` | – | Optional shared secret, sent as `X-Reader-Secret`; set the same `READER_SECRET` on the reader |
+| `VIEWS_CHECK_EVERY` / `VIEWS_REFRESH_EVERY` / `VIEWS_FULL_EVERY` | – | How often views are read: posts at their 1/6/24 h marks (default `PT10M`), the last 30 days (`PT1H`), every post (`P1D`) |
 | `TRACKING_REFRESH_ENABLED` | – | `true` (default): refresh watched public channels in the background. Switch it off where `t.me` can't be reached. |
 | `TRACKING_REFRESH_EVERY` | – | How often each watched public channel is fetched again (default `PT2H`). Every visit adds that day to its subscriber history. |
 | `REFRESH_ON_START` / `REFRESH_ON_STOP` | – | `true` (default): refresh every managed and watched channel when the server starts / before it stops |
@@ -181,13 +184,33 @@ An admin bot hears about every subscriber who joins or leaves an own channel (th
 * **Leave waves.** When at least 5 people (and 0.5% of the channel) leave within an hour and far more leave than join, team members with nudges on get one alert, at most every 12 hours.
 * Telegram sends nothing from before the bot asked for these updates, so counting starts on deploy. Sample channels get a month of generated joins, leaves and three promo links.
 
+## Views for every channel
+
+The Bot API never reports views, so the `views` package collects them for every own channel from the best source that works (`ViewCollector`), and every statistic uses them: the success metric, best times, draft score, gaps, view speed, growth per post, the website's post list and Overview, the feed and the AI's channel context.
+
+| Source | Channels | What it gives |
+|---|---|---|
+| `telegram` (the views reader) | any channel the bot is in, **private ones too** | exact views, forwards and comment counts |
+| `preview` (`t.me/s/<username>`) | public channels | views (rounded above 1,000), ~20 posts a page |
+| `none` | private channels without the reader | nothing: statistics fall back to reactions and comments |
+
+**The views reader** (`views-reader/`, the `views` service in compose.yaml) is a small Python service that signs the bot in to Telegram's full API (MTProto) with its own token and calls `channels.getMessages`, which bots may use and which returns each post's view counter. Set it up once:
+
+1. Open https://my.telegram.org, sign in, open **API development tools** and create an app (any name). Copy the **api_id** and **api_hash**.
+2. Put them in `.env` as `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` and run `docker compose up -d --build`.
+3. Optional, for channels the bot isn't in: `docker compose run --rm views python login.py` signs your own account in and prints `READER_USER_SESSION` for `.env`. The bot is always asked first; your account only reads what the bot can't, a few requests an hour. The session opens your account like a password: keep `.env` private.
+
+Without the API ID the reader stays idle and says why (`docker compose logs views`); public channels keep working from their page. Outside Docker, run it with `pip install -r views-reader/requirements.txt && python views-reader/reader.py` and set `VIEWS_READER_URL=http://127.0.0.1:8081`.
+
+**When views are read:** every 10 minutes for posts that just passed 1, 6 or 24 hours, every hour for the last 30 days (views keep growing for weeks), once a day for every stored post (weekly from public pages), and whenever a channel's public page is read anyway. Views never go down: a rounded "1.2K" after an exact 1,234 keeps 1,234.
+
 ## View speed
 
-For public channels the bot reads each post's views from the channel's public page (`views` package, every 10 minutes for posts under 25 hours old) and keeps them at 1, 6 and 24 hours. A reading counts for a mark only when it is close to it (within a quarter of the mark, at least 30 minutes), and is scaled to the exact hour.
+Each own post's views are kept at 1, 6 and 24 hours. A reading counts for a mark only when it is close to it (within a quarter of the mark, at least 30 minutes), and is scaled to the exact hour.
 
 * **Usual pace.** The median of the channel's last 30 posts at each mark, once at least 5 posts have one.
 * **Alerts.** A new post under 60% of the usual pace at 1 or 6 hours ("lagging") or over 180% ("flying") sends one alert to team members with the digest on, with tips, the channel's next good slot and a 📌 Pin button (silent pin, needs the bot's pin right).
-* **Views metric.** "Views after 24 hours" can be picked as the success metric, so best-time advice ranks by views instead of reactions. Private channels have no public page, so they can't use it.
+* **Views metric.** "Views after 24 hours" can be picked as the success metric, so best-time advice ranks by views instead of reactions. Private channels can use it once the views reader is set up.
 * `/speed` (or ⚡ on the dashboard) and the website's Insights page show each post's three marks. Sample channels get generated views, with the newest post lagging.
 
 ## Competitor gaps
@@ -256,7 +279,7 @@ The bot picks the language from the person's choice (🌐 Language, `/language`)
 
 ## What the analysis can and can't see
 
-* **Telegram does not give bots view counts.** "Engagement" therefore means reactions + 3 × comments (switchable to reactions or comments only in the bot). Comments need the discussion group linked and the bot in it.
+* **The Bot API has no view counts.** Views come from the views reader (any channel the bot is in) or a public channel's page; see "Views for every channel". With views known, the success metric is views a day after posting; without them, "engagement" means reactions + 3 × comments (switchable in the bot). Comments need the discussion group linked and the bot in it, or the views reader.
 * **Bots can't read history.** Collection starts when the bot is added. Owners can back-fill with a Telegram Desktop export (`/import` in the bot, JSON, ≤ 20 MB).
 * Posts younger than 24 h are ignored until their reactions settle; albums count once. Results are shrunk toward "typical" when samples are small, and every answer carries a sample size and confidence.
 

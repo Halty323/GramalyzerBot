@@ -78,8 +78,12 @@ public class ViewSpeedService {
     public record PostSpeed(int messageId, Instant postedAt, String kind, String preview, String url, Integer views,
                             Integer h1, Integer h6, Integer h24, String status, Double ratio) {}
 
-    /** @param available whether views can be read at all: the channel is public (or a sample) */
-    public record Report(boolean available, Pace usual, List<PostSpeed> posts) {}
+    /**
+     * @param available whether views can be read at all: the bot reads them over Telegram's full API, or the channel is
+     *                  public (or a sample)
+     * @param source    where the latest views came from: telegram, preview, demo, or null before the first reading
+     */
+    public record Report(boolean available, String source, Pace usual, List<PostSpeed> posts) {}
 
     // ------------------------------------------------------------------ readings
 
@@ -96,16 +100,30 @@ public class ViewSpeedService {
     /** Stores the views the web preview shows for the channel's posts; returns the alerts this reading set off. */
     @Transactional
     public List<Alert> record(Channel ch, List<PreviewPost> page, Instant now) {
-        Map<Integer, Integer> seen = new HashMap<>();
-        for (PreviewPost pp : page) if (pp.views() != null) seen.put(pp.messageId(), pp.views());
+        Map<Integer, ViewCounters> seen = new HashMap<>();
+        for (PreviewPost pp : page) if (pp.views() != null) seen.put(pp.messageId(), ViewCounters.views(pp.views()));
+        return recordCounters(ch, seen, now);
+    }
+
+    /**
+     * Stores a reading of the channel's posts (views, and forwards, comments and reactions when Telegram's full API was
+     * the source); returns the pace alerts it set off. Views never go down: a rounded "1.2K" from the web preview after
+     * an exact 1,234 keeps 1,234.
+     */
+    @Transactional
+    public List<Alert> recordCounters(Channel ch, Map<Integer, ViewCounters> seen, Instant now) {
         if (seen.isEmpty()) return List.of();
         List<Post> changed = new ArrayList<>();
         List<Alert> alerts = new ArrayList<>();
         for (Post p : posts.findAllByChannelIdAndMessageIdIn(ch.getId(), seen.keySet())) {
-            int views = seen.get(p.getMessageId());
+            ViewCounters c = seen.get(p.getMessageId());
+            int views = p.getViews() == null ? c.views() : Math.max(p.getViews(), c.views());
             List<Mark> filled = fill(p, views, now);
             p.setViews(views);
             p.setViewsCheckedAt(now);
+            if (c.forwards() != null) p.setForwards(c.forwards());
+            if (c.replies() != null && c.replies() > p.getComments()) p.setComments(c.replies());
+            if (c.reactions() != null) p.setReactions(c.reactions());
             changed.add(p);
             if (p.getPaceAlert() != null) continue;
             for (Mark m : filled) {
@@ -185,7 +203,8 @@ public class ViewSpeedService {
     @Transactional
     public Report report(Channel ch) {
         if (ch.isDemo()) ensureDemo(ch);
-        boolean available = ch.isDemo() || (ch.getUsername() != null && !ch.getUsername().isBlank());
+        boolean available = ch.isDemo() || (ch.getUsername() != null && !ch.getUsername().isBlank())
+                || "telegram".equals(ch.getViewsSource()) || posts.findTop40ByChannelIdOrderByPostedAtDesc(ch.getId()).stream().anyMatch(p -> p.getViews() != null);
         Pace usual = pace(ch, null);
         Instant now = Instant.now();
         List<PostSpeed> out = new ArrayList<>();
@@ -194,7 +213,7 @@ public class ViewSpeedService {
             out.add(speed(ch, p, usual, now));
             if (out.size() == RECENT) break;
         }
-        return new Report(available, usual, out);
+        return new Report(available, ch.isDemo() ? "demo" : ch.getViewsSource(), usual, out);
     }
 
     public PostSpeed speed(Channel ch, Post p, Pace usual, Instant now) {

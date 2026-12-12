@@ -2,6 +2,8 @@ package com.halty.gramalyzerbot.workspace;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.halty.gramalyzerbot.views.PostViews;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -13,8 +15,53 @@ import static com.halty.gramalyzerbot.workspace.Models.*;
 public class WorkspaceService {
     public static class Problem extends RuntimeException {public final int status; public Problem(int status, String message) {super(message); this.status=status;}}
     private final WorkspaceStore store; private final WorkspaceMedia files; private final ObjectMapper mapper; private final ApplicationEventPublisher events; private final boolean demo; private final boolean botEnabled;
-    public WorkspaceService(WorkspaceStore store, WorkspaceMedia files, ObjectMapper mapper, ApplicationEventPublisher events, @Value("${gramalyzer.demo:false}") boolean demo, @Value("${telegram.bot.enabled:false}") boolean botEnabled) {this.store=store; this.files=files; this.mapper=mapper; this.events=events; this.demo=demo; this.botEnabled=botEnabled&&!demo;}
-    public Workspace workspace() {return new Workspace(store.channels(), store.posts(), demo, store.history(), botEnabled);}
+    private final ObjectProvider<PostViews> views;
+    public WorkspaceService(WorkspaceStore store, WorkspaceMedia files, ObjectMapper mapper, ApplicationEventPublisher events, ObjectProvider<PostViews> views, @Value("${gramalyzer.demo:false}") boolean demo, @Value("${telegram.bot.enabled:false}") boolean botEnabled) {this.store=store; this.files=files; this.mapper=mapper; this.events=events; this.views=views; this.demo=demo; this.botEnabled=botEnabled&&!demo;}
+    public Workspace workspace() {
+        List<Channel> channels = store.channels(); List<Post> posts = store.posts();
+        PostViews pv = demo ? null : views.getIfAvailable();
+        if (pv == null) return new Workspace(channels, posts, demo, store.history(), botEnabled, demo ? demoViews(channels, posts) : Map.of());
+        return new Workspace(channels, withViews(pv, channels, posts), demo, store.history(), botEnabled, liveViews(pv, channels));
+    }
+    /**
+     * Published posts get the views, forwards and reactions the bot last read for their Telegram message; everything
+     * else has no views yet (null), so the website shows "not known" instead of a made-up 0.
+     */
+    private static List<Post> withViews(PostViews pv, List<Channel> channels, List<Post> posts) {
+        Map<String, Map<Long, PostViews.Counters>> byChannel = new HashMap<>();
+        for (Channel c : channels) {
+            if (c.telegramChatId() == null) continue;
+            List<Long> ids = posts.stream().filter(p -> p.channelId().equals(c.id()) && p.telegramMessageId() != null).map(Post::telegramMessageId).toList();
+            if (!ids.isEmpty()) byChannel.put(c.id(), pv.of(c.telegramChatId(), ids));
+        }
+        List<Post> out = new ArrayList<>(posts.size());
+        for (Post p : posts) {
+            PostViews.Counters k = p.telegramMessageId() == null ? null : byChannel.getOrDefault(p.channelId(), Map.of()).get(p.telegramMessageId());
+            out.add(k == null ? p.withCounters(null, p.reactions(), null)
+                    : p.withCounters(k.views() == null ? null : k.views().longValue(), Math.max(p.reactions(), k.reactions()), k.forwards() == null ? null : k.forwards().longValue()));
+        }
+        return out;
+    }
+    private static Map<String, ChannelViews> liveViews(PostViews pv, List<Channel> channels) {
+        Map<String, ChannelViews> out = new LinkedHashMap<>();
+        for (Channel c : channels) {
+            ChannelViews v = c.telegramChatId() == null ? null : pv.summary(c.telegramChatId());
+            out.put(c.id(), v != null ? v : new ChannelViews("none", null, null, null, null, 0, 0));
+        }
+        return out;
+    }
+    /** The sample workspace's numbers, from its sample posts. */
+    private static Map<String, ChannelViews> demoViews(List<Channel> channels, List<Post> posts) {
+        Map<String, ChannelViews> out = new LinkedHashMap<>();
+        for (Channel c : channels) {
+            List<Post> mine = posts.stream().filter(p -> p.channelId().equals(c.id()) && "published".equals(p.status()) && p.views() != null).toList();
+            long total = mine.stream().mapToLong(Post::views).sum(), reactions = mine.stream().mapToLong(Post::reactions).sum();
+            Long avg = mine.isEmpty() ? null : Math.round(total / (double) mine.size());
+            out.put(c.id(), new ChannelViews("demo", avg, avg == null || c.subscribers() <= 0 ? null : Math.round(avg * 10000.0 / c.subscribers()) / 100.0,
+                    total == 0 ? null : Math.round(reactions * 10000.0 / total) / 100.0, mine.isEmpty() ? null : total, mine.size(), mine.size()));
+        }
+        return out;
+    }
     public Channel channel(String id) {return store.channel(id).orElseThrow(() -> new Problem(404,"Channel not found."));}
     public Optional<Channel> byTelegramChat(long chatId) {return store.telegramChannel(chatId);}
     public Post post(String id) {return store.post(id).orElseThrow(() -> new Problem(404,"Post not found."));}
@@ -48,7 +95,7 @@ public class WorkspaceService {
         if (!media.isEmpty() && length > 1024) throw new Problem(400,"With pictures or a video, Telegram allows captions of up to 1024 characters, signature included.");
         if (media.size() > 1 && !buttons.isEmpty()) throw new Problem(400,"Telegram can't put buttons under an album. Keep one picture or video, or remove the buttons.");
         if (media.size() > 1 && media.stream().anyMatch(m -> "animation".equals(m.kind()))) throw new Problem(400,"A GIF can't be part of an album. Post it on its own.");
-        Post p = new Post(id == null ? UUID.randomUUID().toString() : id, input.channelId(), input.title().trim(), body, input.status(), input.scheduledAt(), 0, 0, 0, input.category() == null ? "Community" : input.category(), "pending", null, null, media, buttons, silent, pin, repostOf);
+        Post p = new Post(id == null ? UUID.randomUUID().toString() : id, input.channelId(), input.title().trim(), body, input.status(), input.scheduledAt(), null, 0, null, input.category() == null ? "Community" : input.category(), "pending", null, null, media, buttons, silent, pin, repostOf);
         return id == null ? store.insert(p) : store.update(p);
     }
     /** Uploaded files as stored (their kind and name come from the upload, not from what the client says). */
@@ -108,7 +155,7 @@ public class WorkspaceService {
         }
         if (edited || store.hasReceipt(c.id(),messageId)) return;
         String body = caption == null ? MEDIA : caption;
-        try {store.insert(new Post(id, c.id(), title(body), body, "published", Instant.ofEpochSecond(timestamp), 0, 0, 0, "Telegram", "sent", (long) messageId, null));}
+        try {store.insert(new Post(id, c.id(), title(body), body, "published", Instant.ofEpochSecond(timestamp), null, 0, null, "Telegram", "sent", (long) messageId, null));}
         catch(org.springframework.dao.DuplicateKeyException ignored) {/* A delivery receipt or repeated update already recorded the post. */}
     }
     /** What a post without text (a picture, a video) is called in the post list. */

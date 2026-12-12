@@ -50,6 +50,8 @@ public class AnalysisService {
     }
 
     /** Views a day after posting: the 24-hour mark, or the latest reading of a post that old. */
+    public static Integer dayViewsOf(Post p) { return dayViews(p); }
+
     static Integer dayViews(Post p) {
         if (p.getViews24h() != null) return p.getViews24h();
         boolean old = p.getViewsCheckedAt() != null && p.getViewsCheckedAt().isAfter(p.getPostedAt().plusSeconds(86_400));

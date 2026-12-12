@@ -45,7 +45,7 @@ public class SettingsService {
     }
 
     /** Views are read from the public web preview, so only public channels (and samples) have them. */
-    public static boolean viewsKnown(Channel ch) { return ch.isDemo() || (ch.getUsername() != null && !ch.getUsername().isBlank()); }
+    public static boolean viewsKnown(Channel ch) { return ch.isDemo() || (ch.getUsername() != null && !ch.getUsername().isBlank()) || "telegram".equals(ch.getViewsSource()); }
 
     public Channel setMetric(Channel ch, User actor, Metric metric) {
         guard(ch, actor);

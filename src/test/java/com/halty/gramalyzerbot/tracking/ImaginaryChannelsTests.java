@@ -292,7 +292,7 @@ class ImaginaryChannelsTests {
 
         // a post the website's queue published keeps the title its author gave it
         store.insert(new Models.Post("queued-1", own.id(), "Launch announcement", "We launch on Monday", "published",
-                Instant.parse("2026-10-20T13:00:00Z"), 0, 0, 0, "News", "sent", 21L, null));
+                Instant.parse("2026-10-20T13:00:00Z"), null, 0, null, "News", "sent", 21L, null));
         workspace.channelPost(CHAT, 21, "We launch on Tuesday", ts, null, true);
         Models.Post queued = store.post("queued-1").orElseThrow();
         assertThat(queued.body()).isEqualTo("We launch on Tuesday");

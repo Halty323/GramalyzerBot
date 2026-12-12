@@ -52,7 +52,7 @@ class WorkspaceIntegrationTests {
     }
     @Test void workerRespectsPauseAndRecordsReceiptExactlyOnce() throws Exception {
         TelegramGateway gateway=mock(TelegramGateway.class); when(gateway.publish(any(),any())).thenReturn(77L);
-        Post p=store.insert(new Post("due",channel.id(),"Due post","Hello","scheduled",Instant.now().minusSeconds(60),0,0,0,"Community","pending",null,null));
+        Post p=store.insert(new Post("due",channel.id(),"Due post","Hello","scheduled",Instant.now().minusSeconds(60),null,0,null,"Community","pending",null,null));
         PostingWorker worker=new PostingWorker(store,gateway);
         service.settings(channel.id(),mapper.createObjectNode().put("paused",true)); worker.tick(); verifyNoInteractions(gateway);
         service.settings(channel.id(),mapper.createObjectNode().put("paused",false)); worker.tick(); worker.tick();
@@ -61,7 +61,7 @@ class WorkspaceIntegrationTests {
     }
     @Test void uncertainDeliveryIsNotAutomaticallyRetriedOrEditable() throws Exception {
         TelegramGateway gateway=mock(TelegramGateway.class); when(gateway.publish(any(),any())).thenThrow(new java.io.IOException("Simulated connection interruption"));
-        store.insert(new Post("uncertain",channel.id(),"Due post","Hello","scheduled",Instant.now().minusSeconds(60),0,0,0,"Community","pending",null,null));
+        store.insert(new Post("uncertain",channel.id(),"Due post","Hello","scheduled",Instant.now().minusSeconds(60),null,0,null,"Community","pending",null,null));
         PostingWorker worker=new PostingWorker(store,gateway); worker.tick(); worker.tick(); verify(gateway,times(1)).publish(any(),any());
         assertThat(service.post("uncertain").deliveryState()).isEqualTo("uncertain");
         assertThatThrownBy(()->service.delete("uncertain")).isInstanceOf(WorkspaceService.Problem.class);
@@ -85,7 +85,7 @@ class WorkspaceIntegrationTests {
         verify(gateway,times(1)).download(any());
     }
     @Test void atomicClaimsAndInterruptedRecoveryPreventBlindResends() {
-        store.insert(new Post("interrupted",channel.id(),"Due","Hello","scheduled",Instant.now().minusSeconds(60),0,0,0,"Community","pending",null,null));
+        store.insert(new Post("interrupted",channel.id(),"Due","Hello","scheduled",Instant.now().minusSeconds(60),null,0,null,"Community","pending",null,null));
         assertThat(store.claim("interrupted")).isTrue(); assertThat(store.claim("interrupted")).isFalse(); store.recoverInterrupted();
         assertThat(service.post("interrupted").deliveryState()).isEqualTo("uncertain"); assertThat(store.due()).isEmpty();
     }

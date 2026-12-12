@@ -33,7 +33,7 @@ class LiveTelegramGatewayTest {
     private static Message message(int id) { Message m = new Message(); m.setMessageId(id); return m; }
 
     private Post post(String body, List<MediaRef> media, List<LinkButton> buttons, boolean pin) {
-        return new Post("p", "c", "t", body, "scheduled", Instant.now(), 0, 0, 0, "Community", "sending", null, null, media, buttons, true, pin, List.of());
+        return new Post("p", "c", "t", body, "scheduled", Instant.now(), null, 0, null, "Community", "sending", null, null, media, buttons, true, pin, List.of());
     }
 
     private MediaRef stored(String id, String kind) {
@@ -81,7 +81,7 @@ class LiveTelegramGatewayTest {
     private static MessageId copied(long id) { MessageId m = new MessageId(); m.setMessageId(id); return m; }
 
     private Post repost(List<Integer> of) {
-        return new Post("r", "c", "t", "", "scheduled", Instant.now(), 0, 0, 0, "Evergreen", "sending", null, null, List.of(), List.of(), true, false, of);
+        return new Post("r", "c", "t", "", "scheduled", Instant.now(), null, 0, null, "Evergreen", "sending", null, null, List.of(), List.of(), true, false, of);
     }
 
     @Test

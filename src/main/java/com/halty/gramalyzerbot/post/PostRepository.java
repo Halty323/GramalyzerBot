@@ -28,6 +28,11 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     long countByChannelId(Long channelId);
 
+    List<Post> findAllByChannelIdAndMediaGroupIdIn(Long channelId, Collection<String> mediaGroupIds);
+
+    @Query("select p.messageId from Post p where p.channelId = :channelId and p.postedAt > :after order by p.messageId desc")
+    List<Integer> messageIdsSince(@Param("channelId") Long channelId, @Param("after") Instant after, Pageable page);
+
     List<Post> findTop40ByChannelIdOrderByPostedAtDesc(Long channelId);
 
     List<Post> findTop60ByChannelIdAndViews1hNotNullOrderByPostedAtDesc(Long channelId);

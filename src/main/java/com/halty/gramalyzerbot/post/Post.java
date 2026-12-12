@@ -68,8 +68,11 @@ public class Post {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    /** Views as the public web preview last showed them; null for a private channel or before the first reading. */
+    /** Views at the latest reading (Telegram's full API or the public web preview); null before the first reading. */
     private Integer views;
+
+    /** Times the post was forwarded, when Telegram's full API was the source; null otherwise. */
+    private Integer forwards;
 
     @Column(name = "views_checked_at")
     private Instant viewsCheckedAt;
