@@ -51,8 +51,13 @@ public class GrowthService {
 
     public record Day(String date, int joined, int left) {}
 
-    /** What happened while a post was the newest one (joins through promo links are not counted here). */
-    public record PostEffect(int messageId, Instant postedAt, String kind, String preview, int joined, int left, double hours, String url) {
+    /**
+     * What happened while a post was the newest one (joins through promo links are not counted here). {@code views}: the
+     * post's views when known; {@code joinsPer1k}: joins per 1,000 of them, how well the post turns readers into
+     * subscribers (most views come from people already subscribed, so this is small; compare posts with each other).
+     */
+    public record PostEffect(int messageId, Instant postedAt, String kind, String preview, int joined, int left, double hours, String url,
+                             Integer views, Double joinsPer1k) {
         public int net() { return joined - left; }
     }
 
@@ -245,8 +250,11 @@ public class GrowthService {
             String body = p.getBody() == null ? "" : p.getBody().strip().replaceAll("\\s+", " ");
             String preview = body.codePointCount(0, body.length()) > 90 ? body.substring(0, body.offsetByCodePoints(0, 89)) + "…" : body;
             double hours = Math.round(Duration.between(start, end).toMinutes() / 6.0) / 10.0;
+            Integer views = p.getMediaGroupId() == null ? p.getViews() : list.stream()
+                    .filter(q -> p.getMediaGroupId().equals(q.getMediaGroupId()) && q.getViews() != null).map(Post::getViews).max(Integer::compare).orElse(null);
+            Double per1k = views == null || views < 50 ? null : Math.round(joined * 10000.0 / views) / 10.0;
             out.add(new PostEffect(p.getMessageId(), start, p.getKind().name(), preview, joined, left, hours,
-                    Links.post(ch.getTelegramChatId(), ch.getUsername(), ch.isDemo(), p.getMessageId())));
+                    Links.post(ch.getTelegramChatId(), ch.getUsername(), ch.isDemo(), p.getMessageId()), views, per1k));
         }
         return out;
     }

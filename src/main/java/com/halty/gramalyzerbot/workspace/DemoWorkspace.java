@@ -21,6 +21,6 @@ public class DemoWorkspace implements ApplicationRunner {
         long[] views={12480,10320,9240,8650,7980,6240}; long[] reactions={842,615,528,486,425,374}; long[] shares={156,124,98,87,74,62};
         for(int i=0;i<titles.length;i++) store.insert(new Post("demo-"+i,i==4?"tech":i==5?"makers":"design",titles[i],titles[i]+"\n\n"+(i==4?"Six months, a drawer full of gadgets and only three made the cut. Here is what stayed on the desk and why.":i==5?"Post a photo of what you built this weekend, finished or not. We will feature our favourites on Friday.":"A considered selection of inspiration, useful resources, and fresh perspectives for our community."),"published",Instant.now().minusSeconds((i+1)*86400L),views[i],reactions[i],shares[i],i%2==0?"Inspiration":"Resources","sent",null,null));
         String[] upcoming={"Monday moodboard: a fresh perspective","Three apps that replaced our old workflow","Community spotlight: a hand-built bookshelf","A few things worth sharing this week"};
-        for(int i=0;i<upcoming.length;i++) store.insert(new Post("queue-"+i,i==1?"tech":i==2?"makers":"design",upcoming[i],upcoming[i],i==3?"draft":"scheduled",Instant.now().plusSeconds((i+1)*86400L),0,0,0,"Community","pending",null,null));
+        for(int i=0;i<upcoming.length;i++) store.insert(new Post("queue-"+i,i==1?"tech":i==2?"makers":"design",upcoming[i],upcoming[i],i==3?"draft":"scheduled",Instant.now().plusSeconds((i+1)*86400L),null,0,null,"Community","pending",null,null));
     }
 }

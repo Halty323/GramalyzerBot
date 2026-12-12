@@ -57,12 +57,13 @@ pub struct Post {
     pub body: String,
     pub status: PostStatus,
     pub scheduled_at: String,
+    /// None while unknown: not out yet, or a private channel without the server's views reader. Shares are forwards.
     #[serde(default)]
-    pub views: i64,
+    pub views: Option<i64>,
     #[serde(default)]
     pub reactions: i64,
     #[serde(default)]
-    pub shares: i64,
+    pub shares: Option<i64>,
     #[serde(default)]
     pub category: String,
     #[serde(default)]
@@ -109,6 +110,9 @@ pub struct Workspace {
     pub bot_enabled: bool,
     #[serde(default)]
     pub history: Vec<HistoryPoint>,
+    /// Each channel's views over the last 30 days, by channel id (servers before views-everywhere leave it out).
+    #[serde(default)]
+    pub views: std::collections::HashMap<String, ChannelViews>,
 }
 
 /// The channel settings the website's Settings page saves (PATCH /api/channels/{id}).
@@ -201,7 +205,27 @@ pub struct TopPost {
     pub preview: String,
     pub reactions: i64,
     pub comments: i64,
+    /// Views a day after posting, when known.
+    #[serde(default)]
+    pub views: Option<i64>,
     pub url: Option<String>,
+}
+
+/// A channel's views over the last 30 days. source: telegram (exact, through the server's views reader), preview (public
+/// page), demo or none (a private channel without the reader).
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelViews {
+    #[serde(default)]
+    pub source: String,
+    pub avg_views: Option<i64>,
+    pub err: Option<f64>,
+    pub er: Option<f64>,
+    pub total: Option<i64>,
+    #[serde(default)]
+    pub counted: i64,
+    #[serde(default)]
+    pub posts: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -240,6 +264,8 @@ pub struct Insights {
     pub cadence: Cadence,
     #[serde(default)]
     pub top_posts: Vec<TopPost>,
+    #[serde(default)]
+    pub views: Option<ChannelViews>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

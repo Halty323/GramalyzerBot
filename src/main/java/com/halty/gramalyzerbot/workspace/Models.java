@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 public final class Models {
     private Models() {}
@@ -19,9 +20,11 @@ public final class Models {
      * media: up to 10 pictures/videos (2+ go out as an album); buttons: link buttons under the post (not possible on albums);
      * silent: sent without a notification sound; pin: pinned in the channel once sent; repostOf: the channel's own
      * earlier message(s) to copy as they are (an evergreen repost; several for an album), body then only describes it.
+     * views and shares (forwards): null while unknown – before the post is out, or for a private channel while the
+     * views reader isn't set up; filled in from the bot's readings when the workspace is loaded.
      */
     public record Post(String id, String channelId, String title, String body, String status, Instant scheduledAt,
-                       long views, long reactions, long shares, String category,
+                       Long views, long reactions, Long shares, String category,
                        String deliveryState, Long telegramMessageId, String deliveryError,
                        List<MediaRef> media, List<LinkButton> buttons, boolean silent, boolean pin, List<Integer> repostOf) {
         public Post {
@@ -31,7 +34,7 @@ public final class Models {
         }
         /** A text post without media, buttons or options. */
         public Post(String id, String channelId, String title, String body, String status, Instant scheduledAt,
-                    long views, long reactions, long shares, String category,
+                    Long views, long reactions, Long shares, String category,
                     String deliveryState, Long telegramMessageId, String deliveryError) {
             this(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, List.of(), List.of(), false, false, List.of());
         }
@@ -39,6 +42,9 @@ public final class Models {
             return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf);
         }
         public Post withText(String title, String body) {
+            return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf);
+        }
+        public Post withCounters(Long views, long reactions, Long shares) {
             return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf);
         }
         public boolean repost() {return !repostOf.isEmpty();}
@@ -55,5 +61,17 @@ public final class Models {
         }
     }
     public record History(String channelId, String date, long subscribers) {}
-    public record Workspace(List<Channel> channels, List<Post> posts, boolean demo, List<History> history, boolean botEnabled) {}
+    /**
+     * A channel's views over the last 30 days. source: telegram (exact, through the views reader), preview (public page),
+     * demo, or none (private channel without the views reader; the numbers are then null). avgViews: per post, a day
+     * after posting; err: reach, avgViews per 100 subscribers; er: reactions per 100 views; total: all views of those
+     * posts; counted/posts: posts with views / all posts in the 30 days.
+     */
+    public record ChannelViews(String source, Long avgViews, Double err, Double er, Long total, int counted, int posts) {}
+    public record Workspace(List<Channel> channels, List<Post> posts, boolean demo, List<History> history, boolean botEnabled,
+                            Map<String, ChannelViews> views) {
+        public Workspace(List<Channel> channels, List<Post> posts, boolean demo, List<History> history, boolean botEnabled) {
+            this(channels, posts, demo, history, botEnabled, Map.of());
+        }
+    }
 }

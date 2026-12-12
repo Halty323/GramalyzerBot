@@ -61,11 +61,13 @@ public class TrackingService {
     private final PreviewClient client;
     private final BotApi bot;
     private final TransactionTemplate tx;
+    private final org.springframework.context.ApplicationEventPublisher events;
     private final int maxPerPerson;
     private final int maxWeb;
 
     public TrackingService(TrackedChannelRepository channels, TrackedPostRepository posts, TrackedSnapshotRepository snapshots,
                            TrackedWatcherRepository watchers, PreviewClient client, BotApi bot, TransactionTemplate tx,
+                           org.springframework.context.ApplicationEventPublisher events,
                            @Value("${gramalyzer.tracking.max-per-person:20}") int maxPerPerson,
                            @Value("${gramalyzer.tracking.max-web:100}") int maxWeb) {
         this.channels = channels;
@@ -75,6 +77,7 @@ public class TrackingService {
         this.client = client;
         this.bot = bot;
         this.tx = tx;
+        this.events = events;
         this.maxPerPerson = maxPerPerson;
         this.maxWeb = maxWeb;
     }
@@ -287,7 +290,11 @@ public class TrackingService {
             // somebody else fetched the same new channel a moment ago
             saved = channels.findByUsername(username).orElseThrow(() -> raced);
         }
-        if (preview != null) store(saved, preview);
+        if (preview != null) {
+            store(saved, preview);
+            // own channels keep the views in their own posts too (see ViewCollector)
+            if (!saved.isDemo()) events.publishEvent(new PreviewRead(saved.getUsername(), preview.posts()));
+        }
         snapshot(saved);
         return saved;
     }

@@ -126,7 +126,12 @@ fn hashtags(text: &str) -> impl Iterator<Item = String> + '_ {
 fn examples<'a>(feed: &'a [FeedPost]) -> Vec<&'a FeedPost> {
     let own = own_posts(feed);
     let mut best = own.clone();
-    best.sort_by(|a, b| b.reactions.cmp(&a.reactions));
+    // Most-viewed first when views are known (what readers actually saw), otherwise most reactions.
+    let by_views = own.iter().filter(|p| p.views.is_some()).count() * 2 >= own.len();
+    best.sort_by(|a, b| {
+        let views = if by_views { b.views.unwrap_or(0).cmp(&a.views.unwrap_or(0)) } else { std::cmp::Ordering::Equal };
+        views.then(b.reactions.cmp(&a.reactions))
+    });
     let opening = |p: &FeedPost| p.text.trim().lines().next().unwrap_or("").trim().to_lowercase();
     let mut out: Vec<&FeedPost> = Vec::new();
     let mut budget = EXAMPLE_BUDGET;
@@ -189,7 +194,8 @@ fn content_mix(feed: &[FeedPost]) -> Option<String> {
 fn example(s: &mut String, p: &FeedPost, n: usize) {
     let text = p.text.trim();
     let text = if text.is_empty() { "(no caption)".to_string() } else { clip(text, EXAMPLE_CHARS) };
-    let _ = writeln!(s, "[{n}] {}, {} reactions\n{text}\n", kind_name(&p.kind), p.reactions);
+    let views = p.views.map(|v| format!("{v} views, ")).unwrap_or_default();
+    let _ = writeln!(s, "[{n}] {}, {views}{} reactions\n{text}\n", kind_name(&p.kind), p.reactions);
 }
 
 /// Habits the posts share, in numbers: length, emoji, hashtags, links.
@@ -236,10 +242,15 @@ pub fn describe(ctx: &Context) -> String {
             let _ = writeln!(s, "About: {}", c.description.trim());
         }
         let _ = writeln!(s, "Subscribers: {}", c.subscribers);
+        if let Some(v) = ctx.insights.and_then(|i| i.views.as_ref()).filter(|v| v.avg_views.is_some()) {
+            let reach = v.err.map(|e| format!(", reach {e}% of subscribers")).unwrap_or_default();
+            let er = v.er.map(|e| format!(", {e} reactions per 100 views")).unwrap_or_default();
+            let _ = writeln!(s, "Views (last 30 days, {} posts): {} per post a day after posting{reach}{er}", v.counted, v.avg_views.unwrap_or(0));
+        }
         let mut mine: Vec<&Post> = ctx.posts.iter().filter(|p| p.channel_id == c.id).collect();
         mine.sort_by(|a, b| b.scheduled_at.cmp(&a.scheduled_at));
         if !examples.is_empty() {
-            let _ = writeln!(s, "\nPosts from this channel, to learn its subject, voice and formatting (the most engaging first, then the newest):");
+            let _ = writeln!(s, "\nPosts from this channel, to learn its subject, voice and formatting (the most viewed or engaging first, then the newest):");
             for (n, p) in examples.iter().enumerate() {
                 example(&mut s, p, n + 1);
             }
@@ -295,7 +306,7 @@ pub fn describe(ctx: &Context) -> String {
         }
         let _ = writeln!(s, "- Posts per week: {:.1}; average reactions {:.1}, comments {:.1}", i.cadence.posts_per_week, i.avg_reactions, i.avg_comments);
         if examples.is_empty() {
-            let top: Vec<String> = i.top_posts.iter().take(4).filter(|p| !p.preview.is_empty()).map(|p| format!("\"{}\" ({} reactions, {} comments)", p.preview, p.reactions, p.comments)).collect();
+            let top: Vec<String> = i.top_posts.iter().take(4).filter(|p| !p.preview.is_empty()).map(|p| format!("\"{}\" ({}{} reactions, {} comments)", p.preview, p.views.map(|v| format!("{v} views, ")).unwrap_or_default(), p.reactions, p.comments)).collect();
             if !top.is_empty() {
                 let _ = writeln!(s, "- Strongest posts: {}", top.join("; "));
             }

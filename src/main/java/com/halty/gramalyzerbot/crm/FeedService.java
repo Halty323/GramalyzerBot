@@ -28,7 +28,8 @@ import java.util.Optional;
  * <ol>
  *   <li>{@code preview}: a public channel's web preview, the only source with view counts, stored as it is read
  *       and refreshed when two minutes old; posts the bot received since then come first;</li>
- *   <li>{@code bot}: the posts the bot collected (reactions and comments, no views), an album as one post;</li>
+ *   <li>{@code bot}: the posts the bot collected (reactions, comments, and views once read: see ViewCollector), an
+ *       album as one post;</li>
  *   <li>{@code workspace}: the posts the website published or saw.</li>
  * </ol>
  * Scheduled posts from the queue are always included, like Telegram's own scheduled messages.
@@ -94,7 +95,7 @@ public class FeedService {
         List<FeedPost> feed = all.stream().filter(p -> "published".equals(p.status()))
                 .sorted(Comparator.comparing(Models.Post::scheduledAt).reversed())
                 .map(p -> new FeedPost(p.id(), p.telegramMessageId() == null ? null : p.telegramMessageId().intValue(), p.scheduledAt(), "TEXT",
-                        p.body(), demo ? (Integer) (int) p.views() : null, (int) p.reactions(), List.of(), null, null, List.of(),
+                        p.body(), p.views() == null ? null : (Integer) p.views().intValue(), (int) p.reactions(), List.of(), null, null, List.of(),
                         p.telegramMessageId() == null || handle.isBlank() || demo ? null : "https://t.me/" + handle + "/" + p.telegramMessageId(),
                         null, false, "published"))
                 .toList();
@@ -137,8 +138,10 @@ public class FeedService {
         List<FeedPost.Reaction> list = new ArrayList<>(byEmoji.entrySet().stream().map(e -> new FeedPost.Reaction(e.getKey(), e.getValue())).toList());
         list.sort((a, b) -> Integer.compare(b.count(), a.count()));
         String kind = items.size() > 1 ? "ALBUM" : first.getKind().name();
+        // Views as last read (Telegram's full API or the public page); an album's items each count, the most-seen one wins.
+        Integer views = items.stream().map(Post::getViews).filter(java.util.Objects::nonNull).max(Integer::compare).orElse(null);
         // The demo's sample posts only have reactions; give them believable views so the viewer looks like the real thing.
-        Integer views = ch.isDemo() ? reactions * (18 + Math.floorMod(first.getMessageId() * 7, 13)) + 40 : null;
+        if (views == null && ch.isDemo()) views = reactions * (18 + Math.floorMod(first.getMessageId() * 7, 13)) + 40;
         return new FeedPost("bot:" + first.getId(), first.getMessageId(), first.getPostedAt(), kind, text,
                 views, reactions, list, comments ? items.stream().mapToInt(Post::getComments).sum() : null, null, List.of(),
                 Links.post(ch.getTelegramChatId(), ch.getUsername(), ch.isDemo(), first.getMessageId()), null,

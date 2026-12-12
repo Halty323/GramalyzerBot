@@ -6,6 +6,7 @@ import com.halty.gramalyzerbot.channel.Channel;
 import com.halty.gramalyzerbot.channel.Links;
 import com.halty.gramalyzerbot.channel.SubscriberService;
 
+import com.halty.gramalyzerbot.workspace.Models;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -56,7 +57,9 @@ public record Insights(
         Content content,
         Cadence cadence,
         List<TopPost> topPosts,
-        Audience audience) {
+        Audience audience,
+        /** Views over the last 30 days: source, average a day after posting, reach (ERR), ER; null when not connected. */
+        Models.ChannelViews views) {
 
     /** Posts in the analysis window, how many count, and why the rest were left out ({@code ads} of {@code excluded} were sponsored). */
     public record Counts(int total, int eligible, int excluded, int immature, int ads) {}
@@ -88,8 +91,9 @@ public record Insights(
 
     public record Cadence(double postsPerWeek, String mostPostedDay, String bestDay, double longestGapDays, Instant lastPost) {}
 
+    /** @param views a day after posting, when known */
     public record TopPost(int messageId, Instant postedAt, String kind, String preview, int reactions, int comments,
-                          double score, String url) {}
+                          Integer views, double score, String url) {}
 
     /** Subscriber trend from the bot's own snapshots (the Bot API only gives the current number). */
     public record Audience(Integer current, Integer change, int days, List<Integer> series) {}
@@ -101,10 +105,10 @@ public record Insights(
                 new Counts(0, 0, 0, 0, 0), new Check("untested", null, 0), AnalysisEngine.MIN_POSTS_FOR_TIMES, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(),
                 new Heatmap(new double[7][24], new int[7][24]),
                 new Content(List.of(), List.of(), List.of(), List.of(), List.of(), List.of()),
-                new Cadence(0, null, null, 0, null), List.of(), new Audience(null, null, 0, List.of()));
+                new Cadence(0, null, null, 0, null), List.of(), new Audience(null, null, 0, List.of()), null);
     }
 
-    public static Insights of(String channelId, Channel ch, Report r, SubscriberService.Growth growth, Instant now) {
+    public static Insights of(String channelId, Channel ch, Report r, SubscriberService.Growth growth, Models.ChannelViews views, Instant now) {
         boolean ready = r.hasSignal() && r.eligible() >= AnalysisEngine.MIN_POSTS_FOR_TIMES;
         Audience audience = new Audience(growth.current(), growth.change(), growth.days(), growth.series());
         List<String> notes = r.notes().stream().map(Enum::name).toList();
@@ -123,7 +127,7 @@ public record Insights(
                     List.of(), List.of(), List.of(), List.of(), List.of(),
                     new Heatmap(new double[7][24], new int[7][24]),
                     new Content(List.of(), List.of(), List.of(), List.of(), List.of(), List.of()),
-                    cadence, List.of(), audience);
+                    cadence, List.of(), audience, views);
         }
 
         List<Slot> best = r.topSlots().stream().map(Insights::slot).toList();
@@ -138,7 +142,7 @@ public record Insights(
 
         List<TopPost> top = r.topPosts().stream().map(s -> new TopPost(
                 s.sample().messageId(), s.sample().postedAt(), s.sample().kind().name(), preview(s.sample().text()),
-                s.sample().reactions(), s.sample().comments(), round(s.score()),
+                s.sample().reactions(), s.sample().comments(), s.sample().views(), round(s.score()),
                 Links.post(ch.getTelegramChatId(), ch.getUsername(), ch.isDemo(), s.sample().messageId()))).toList();
 
         return new Insights(channelId, "ready", now, zone.getId(), metric, formula, ch.getWindowDays(),
@@ -149,7 +153,7 @@ public record Insights(
                 new Heatmap(lift, posts),
                 new Content(groups(r.kinds()), groups(r.lengths()), groups(r.links()), groups(r.topics()),
                         groups(r.keywords()), groups(r.frequency())),
-                cadence, top, audience);
+                cadence, top, audience, views);
     }
 
     /** The next time {@code day} at {@code hour:00} (channel time) that is at least ten minutes away. */

@@ -61,6 +61,17 @@ public class Channel {
     @Column(name = "subscribers_checked_at")
     private Instant subscribersCheckedAt;
 
+    /** Where the latest view counts came from: "telegram" (exact, any channel the bot is in), "preview" (public page) or "none". */
+    @Column(name = "views_source")
+    private String viewsSource;
+
+    @Column(name = "views_checked_at")
+    private Instant viewsCheckedAt;
+
+    /** When every stored post (not only the newest) last had its views read. */
+    @Column(name = "views_full_at")
+    private Instant viewsFullAt;
+
     @Column(name = "discussion_chat_id")
     private Long discussionChatId;
 

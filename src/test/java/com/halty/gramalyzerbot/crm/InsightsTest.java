@@ -91,7 +91,7 @@ class InsightsTest {
 
     @Test
     void aChannelWithPlentyOfPostsGetsTimesSuggestionsAndContentInsights() throws Exception {
-        Insights in = Insights.of("tech", channel(), report(300), GROWTH, NOW);
+        Insights in = Insights.of("tech", channel(), report(300), GROWTH, null, NOW);
 
         assertEquals("ready", in.status());
         assertEquals("tech", in.channelId());
@@ -128,7 +128,7 @@ class InsightsTest {
 
     @Test
     void aChannelWithTooFewPostsIsStillLearningAndDoesNotGuess() {
-        Insights in = Insights.of("tech", channel(), report(5), GROWTH, NOW);
+        Insights in = Insights.of("tech", channel(), report(5), GROWTH, null, NOW);
 
         assertEquals("learning", in.status());
         assertTrue(in.postsNeeded() > 0);
