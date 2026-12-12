@@ -50,8 +50,8 @@ pub fn post_row<'a>(app: &'a App, p: &'a Post) -> Element<'a, Message> {
     let rtl = app.rtl();
     let channel = app.channel_by_id(&p.channel_id);
     let mut meta = local(&p.scheduled_at).map(|d| i.when(&d)).unwrap_or_default();
-    if app.demo() && p.status == PostStatus::Published {
-        meta = format!("{meta} · {} {}", i.compact(p.views as f64), app.t("studio.views"));
+    if let (Some(views), PostStatus::Published) = (p.views, p.status) {
+        meta = format!("{meta} · {} {}", i.compact(views as f64), app.t("studio.views"));
     }
     let avatar = channel.map(|c| channel_avatar(app, c, 30.0)).unwrap_or_else(|| initials_avatar(&p.title, &p.id, 30.0));
     let title = container(strong(clip(&p.title, 60)).size(13.5)).width(Length::Fill).align_x(start(rtl));

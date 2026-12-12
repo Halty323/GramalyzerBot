@@ -581,6 +581,11 @@ impl App {
         self.workspace.as_ref().map(|w| w.posts.as_slice()).unwrap_or(&[])
     }
 
+    /// A channel's views over the last 30 days, as the server last reported them.
+    pub fn channel_views(&self, channel_id: &str) -> Option<&crate::model::ChannelViews> {
+        self.workspace.as_ref().and_then(|w| w.views.get(channel_id))
+    }
+
     pub fn demo(&self) -> bool {
         self.workspace.as_ref().is_some_and(|w| w.demo)
     }
@@ -1776,9 +1781,9 @@ impl App {
         for p in self.library() {
             let channel = self.channel_by_id(&p.channel_id).map(|c| c.name.clone()).unwrap_or_default();
             let status = t(&format!("status.{}", status_key(p.status)));
-            let views = if demo { p.views.to_string() } else { t("csv.unavailable") };
+            let views = p.views.map(|v| v.to_string()).unwrap_or_else(|| t("csv.unavailable"));
             let reactions = if demo || p.status == PostStatus::Published { p.reactions.to_string() } else { String::new() };
-            let shares = if demo { p.shares.to_string() } else { t("csv.unavailable") };
+            let shares = p.shares.map(|v| v.to_string()).unwrap_or_else(|| t("csv.unavailable"));
             rows.push([p.title.clone(), channel, status, p.scheduled_at.clone(), views, reactions, shares].map(cell).join(","));
         }
         format!("\u{feff}{}", rows.join("\r\n"))

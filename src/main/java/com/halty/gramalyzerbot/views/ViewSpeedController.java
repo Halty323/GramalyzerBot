@@ -18,24 +18,29 @@ public class ViewSpeedController {
     private final WorkspaceService workspace;
     private final InsightsService insights;
     private final ViewSpeedService speed;
+    private final MtprotoViews mtproto;
 
-    public ViewSpeedController(WorkspaceService workspace, InsightsService insights, ViewSpeedService speed) {
+    public ViewSpeedController(WorkspaceService workspace, InsightsService insights, ViewSpeedService speed, MtprotoViews mtproto) {
+        this.mtproto = mtproto;
         this.workspace = workspace;
         this.insights = insights;
         this.speed = speed;
     }
 
-    /** {@link ViewSpeedService.Report} plus whether the bot is in the channel at all. */
-    public record ViewSpeed(boolean connected, boolean available, ViewSpeedService.Pace usual, List<ViewSpeedService.PostSpeed> posts) {}
+    /**
+     * {@link ViewSpeedService.Report} plus whether the bot is in the channel at all. {@code source}: telegram, preview,
+     * demo, none or null (not read yet); {@code reader}: whether the views reader is set up and signed in.
+     */
+    public record ViewSpeed(boolean connected, boolean available, String source, boolean reader, ViewSpeedService.Pace usual, List<ViewSpeedService.PostSpeed> posts) {}
 
     @GetMapping("/api/channels/{id}/views")
     public ViewSpeed views(@PathVariable String id) {
         return insights.analyticsChannel(workspace.channel(id))
                 .map(ch -> {
                     ViewSpeedService.Report r = speed.report(ch);
-                    return new ViewSpeed(true, r.available(), r.usual(), r.posts());
+                    return new ViewSpeed(true, r.available(), r.source(), mtproto.status().ready(), r.usual(), r.posts());
                 })
-                .orElse(new ViewSpeed(false, false, new ViewSpeedService.Pace(null, null, null), List.of()));
+                .orElse(new ViewSpeed(false, false, null, mtproto.status().ready(), new ViewSpeedService.Pace(null, null, null), List.of()));
     }
 
     @RestControllerAdvice(assignableTypes = ViewSpeedController.class)

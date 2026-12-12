@@ -125,9 +125,9 @@ fn editor(app: &App) -> Element<'_, Message> {
             let stats = dir_row(
                 rtl,
                 vec![
-                    stat_inline(Icon::Eye, if demo { i.num(p.views) } else { "—".into() }, app.t("studio.views")),
+                    stat_inline(Icon::Eye, p.views.map(|v| i.num(v)).unwrap_or_else(|| "—".into()), app.t("studio.views")),
                     stat_inline(Icon::Message, if demo || p.status == PostStatus::Published { i.num(p.reactions) } else { "—".into() }, app.t("studio.reactions")),
-                    stat_inline(Icon::Forward, if demo { i.num(p.shares) } else { "—".into() }, app.t("studio.shares")),
+                    stat_inline(Icon::Forward, p.shares.map(|v| i.num(v)).unwrap_or_else(|| "—".into()), app.t("studio.shares")),
                 ],
             )
             .spacing(20);

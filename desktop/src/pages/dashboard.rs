@@ -22,8 +22,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let drafts: Vec<&Post> = posts.iter().copied().filter(|p| p.status == PostStatus::Draft).collect();
     let subscribers: i64 = channels.iter().map(|c| c.subscribers).sum();
     let growth = if channels.is_empty() { 0.0 } else { channels.iter().map(|c| c.growth).sum::<f64>() / channels.len() as f64 };
-    let views: i64 = published.iter().map(|p| p.views).sum();
+    // Views are known for posts the server has read (any channel with its views reader, public ones from their page).
+    let seen: Vec<&Post> = published.iter().copied().filter(|p| p.views.is_some()).collect();
+    let views: i64 = seen.iter().filter_map(|p| p.views).sum();
+    let seen_reactions: i64 = seen.iter().map(|p| p.reactions).sum();
     let reactions: i64 = published.iter().map(|p| p.reactions).sum();
+    let known = !seen.is_empty();
+    let views_missing = if channels.iter().any(|c| app.channel_views(&c.id).is_some_and(|v| v.source == "none")) { "stat.views_setup" } else { "stat.views_waiting" };
 
     let periods = row([7, 28, 90].map(|d| button(small(i.tn("filter.days", d))).padding(Padding::from([5, 12])).style(theme::chip(app.period == d)).on_press(Message::Period(d)).into())).spacing(6);
     let scope = match app.channel.as_ref().and_then(|id| app.channel_by_id(id)) {
@@ -34,12 +39,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let stats = row![
         stat(Icon::Users, "accent", app.t("stat.subscribers"), i.num(subscribers), if demo { i.tv("stat.growth", &[("growth", &i.percent(growth, 1))]) } else { app.t("stat.observed") }, rtl),
-        stat(Icon::Eye, "accent", app.t("stat.views"), if demo { i.num(views) } else { "—".into() }, if demo { i.tn("stat.views_note", published.len() as i64) } else { app.t("stat.views_hidden") }, rtl),
+        stat(Icon::Eye, "accent", app.t("stat.views"), if known { i.num(views) } else { "—".into() }, if known { i.tn("stat.views_note", seen.len() as i64) } else { app.t(views_missing) }, rtl),
         stat(
             Icon::Message,
             "warning",
-            app.t(if demo { "stat.engagement" } else { "stat.reactions_per_post" }),
-            if demo && views > 0 { i.percent(reactions as f64 / views as f64 * 100.0, 2) } else if !published.is_empty() { i.dec(reactions as f64 / published.len() as f64, 1) } else { "—".into() },
+            app.t(if known { "stat.engagement" } else { "stat.reactions_per_post" }),
+            if known && views > 0 { i.percent(seen_reactions as f64 / views as f64 * 100.0, 2) } else if !published.is_empty() { i.dec(reactions as f64 / published.len() as f64, 1) } else { "—".into() },
             if published.is_empty() { app.t("stat.after_publishing") } else { i.tn("stat.average_over", published.len() as i64) },
             rtl
         ),
@@ -62,7 +67,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     .width(Length::Fill);
 
     let mut top: Vec<&Post> = published.clone();
-    top.sort_by_key(|p| std::cmp::Reverse(if demo { p.views } else { p.reactions }));
+    top.sort_by_key(|p| std::cmp::Reverse(if known { p.views.unwrap_or(-1) } else { p.reactions }));
     let top_posts = card(
         column![
             dir_row(rtl, vec![section(app, app.t("dash.top_posts"), None), hspace(), button(small(app.t("dash.library"))).style(theme::link).padding(0).on_press(Message::Navigate(Page::Studio)).into()]).align_y(Alignment::Center),
