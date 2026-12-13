@@ -1,5 +1,6 @@
 package com.halty.gramalyzerbot.views;
 
+import com.halty.gramalyzerbot.analytics.PostKind;
 import com.halty.gramalyzerbot.channel.Channel;
 import com.halty.gramalyzerbot.channel.ChannelRepository;
 import com.halty.gramalyzerbot.post.AnalysisService;
@@ -27,10 +28,19 @@ public class PostViews {
     private final ChannelRepository channels;
     private final PostRepository posts;
 
-    /** One message's counters as the website shows them. */
-    public record Counters(Integer views, Integer forwards, int reactions) {}
+    /**
+     * One message's counters as the website shows them. comments: null when the channel can't have any (no discussion
+     * group) or the bot doesn't know; picture: null for a post without pictures or videos.
+     */
+    public record Counters(Integer views, Integer forwards, int reactions, Integer comments, Picture picture) {}
 
-    /** Counters of the given messages of a channel, by message id; messages without a reading are left out. */
+    /** A post's pictures: whether the first one is a video (or GIF, round video), and how many an album has. */
+    public record Picture(boolean video, int count) {}
+
+    private static final Set<PostKind> PICTURES = EnumSet.of(PostKind.PHOTO, PostKind.VIDEO, PostKind.ANIMATION, PostKind.VIDEO_NOTE);
+    private static final Set<PostKind> VIDEOS = EnumSet.of(PostKind.VIDEO, PostKind.ANIMATION, PostKind.VIDEO_NOTE);
+
+    /** Counters of the given messages of a channel, by message id; messages the bot never saw are left out. */
     @Transactional(readOnly = true)
     public Map<Long, Counters> of(long chatId, Collection<Long> messageIds) {
         Optional<Channel> ch = channels.findByTelegramChatId(chatId);
@@ -42,15 +52,36 @@ public class PostViews {
         if (!groups.isEmpty())
             for (Post p : posts.findAllByChannelIdAndMediaGroupIdIn(ch.get().getId(), groups))
                 albums.computeIfAbsent(p.getMediaGroupId(), k -> new ArrayList<>()).add(p);
+        boolean discussion = ch.get().isDemo() || ch.get().getDiscussionChatId() != null;
         Map<Long, Counters> out = new HashMap<>();
         for (Post p : found) {
             List<Post> items = p.getMediaGroupId() == null ? List.of(p) : albums.getOrDefault(p.getMediaGroupId(), List.of(p));
             Integer views = items.stream().map(Post::getViews).filter(Objects::nonNull).max(Integer::compare).orElse(null);
             Integer forwards = items.stream().map(Post::getForwards).filter(Objects::nonNull).max(Integer::compare).orElse(null);
-            if (views == null && forwards == null) continue;
-            out.put((long) p.getMessageId(), new Counters(views, forwards, items.stream().mapToInt(Post::getReactions).sum()));
+            int comments = items.stream().mapToInt(Post::getComments).sum();
+            out.put((long) p.getMessageId(), new Counters(views, forwards, items.stream().mapToInt(Post::getReactions).sum(),
+                    discussion || comments > 0 ? Integer.valueOf(comments) : null, picture(items)));
         }
         return out;
+    }
+
+    /** What a post list can show for these items (an album's, in message order): null when none has a picture. */
+    static Picture picture(List<Post> items) {
+        List<Post> shown = items.stream().filter(p -> p.getPictureFileId() != null || (p.getKind() != null && PICTURES.contains(p.getKind())))
+                .sorted(Comparator.comparing(Post::getMessageId)).toList();
+        return shown.isEmpty() ? null : new Picture(VIDEOS.contains(shown.get(0).getKind()), shown.size());
+    }
+
+    /** The Telegram file id of a message's picture (an album's first one the bot kept); empty when it has none. */
+    @Transactional(readOnly = true)
+    public Optional<String> pictureFileId(long chatId, long messageId) {
+        Optional<Channel> ch = channels.findByTelegramChatId(chatId);
+        if (ch.isEmpty()) return Optional.empty();
+        Optional<Post> found = posts.findByChannelIdAndMessageId(ch.get().getId(), (int) messageId);
+        if (found.isEmpty()) return Optional.empty();
+        Post p = found.get();
+        List<Post> items = p.getMediaGroupId() == null ? List.of(p) : posts.findAllByChannelIdAndMediaGroupIdIn(ch.get().getId(), List.of(p.getMediaGroupId()));
+        return items.stream().filter(i -> i.getPictureFileId() != null).min(Comparator.comparing(Post::getMessageId)).map(Post::getPictureFileId);
     }
 
     /** The channel's views over the last 30 days (see {@link Models.ChannelViews}); null when the bot doesn't know the channel. */

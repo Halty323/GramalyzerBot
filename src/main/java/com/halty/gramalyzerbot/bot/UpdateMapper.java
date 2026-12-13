@@ -9,6 +9,7 @@ import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
 import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMemberRestricted;
 import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMemberUpdated;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.messageorigin.MessageOriginChannel;
 import org.telegram.telegrambots.meta.api.objects.reactions.ReactionTypeEmoji;
@@ -116,8 +117,29 @@ public class UpdateMapper {
             }
         }
         return new Events.ChannelPost(m.getChatId(), m.getMessageId(), Instant.ofEpochSecond(m.getDate()), edited,
-                kindOf(m), text, link, m.getMediaGroupId());
+                kindOf(m), text, link, m.getMediaGroupId(), pictureOf(m));
     }
+
+    /** Smallest picture that still looks sharp as a list thumbnail. */
+    static final int PICTURE_WIDTH = 320;
+
+    /** The post's picture for lists: a photo's size closest above 320px, or the thumbnail of a video, GIF or file. */
+    static String pictureOf(Message m) {
+        if (m.getPhoto() != null && !m.getPhoto().isEmpty()) {
+            // the smallest size that is wide enough, else the widest there is
+            PhotoSize best = null;
+            for (PhotoSize s : m.getPhoto()) if (width(s) >= PICTURE_WIDTH && (best == null || width(s) < width(best))) best = s;
+            if (best == null) best = m.getPhoto().stream().max(java.util.Comparator.comparingInt(UpdateMapper::width)).orElseThrow();
+            return best.getFileId();
+        }
+        PhotoSize thumb = m.getAnimation() != null ? m.getAnimation().getThumbnail()
+                : m.getVideo() != null ? m.getVideo().getThumbnail()
+                : m.getVideoNote() != null ? m.getVideoNote().getThumbnail()
+                : m.getDocument() != null ? m.getDocument().getThumbnail() : null;
+        return thumb == null ? null : thumb.getFileId();
+    }
+
+    private static int width(PhotoSize s) { return s.getWidth() == null ? 0 : s.getWidth(); }
 
     private static PostKind kindOf(Message m) {
         if (m.getPoll() != null) return PostKind.POLL;

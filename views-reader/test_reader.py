@@ -58,6 +58,12 @@ class FakeClient(r.Client):
             raise self.error
         return {str(i): {"views": i * 10, "forwards": 0, "replies": None, "reactions": 1} for i in ids if i != 7}, [7]
 
+    async def thumb(self, chat_id, username, message_id):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return None if message_id == 7 else b"\xff\xd8jpeg" + bytes([message_id])
+
 
 class ChannelPrivateError(Exception):
     pass
@@ -123,3 +129,23 @@ def test_missing_settings():
     assert "API_ID" in r.Client("bot", None, "h", "t", "x").missing_settings()
     assert "number" in r.Client("bot", "abc", "h", "t", "x").missing_settings()
     assert r.Client("bot", "123", "h", "t", "x").missing_settings() is None
+
+
+def test_pick_thumb():
+    sizes = [msg(type="i"), msg(type="s", w=90), msg(type="m", w=320), msg(type="x", w=800), msg(type="y", w=1280)]
+    assert r.pick_thumb(msg(photo=msg(sizes=sizes), document=None)).type == "m"
+    assert r.pick_thumb(msg(photo=msg(sizes=sizes[:2]), document=None)).type == "s", "too small ones: the widest"
+    video = msg(photo=None, document=msg(thumbs=[msg(type="i"), msg(type="m", w=320, h=180)]))
+    assert r.pick_thumb(video).type == "m"
+    assert r.pick_thumb(msg(photo=None, document=msg(thumbs=None))) is None
+    assert r.pick_thumb(msg(photo=None, document=None)) is None
+
+
+async def test_thumb(aiohttp_client):
+    bot, user = FakeClient("bot", error=ChannelPrivateError("no")), FakeClient("user")
+    client = await aiohttp_client(r.app(r.Reader(bot, user)))
+    res = await client.post("/thumb", json={"chatId": CHAT, "username": "rival", "messageId": 5})
+    assert res.status == 200 and res.content_type == "image/jpeg" and (await res.read()).startswith(b"\xff\xd8")
+    assert (await client.post("/thumb", json={"chatId": CHAT, "messageId": 7})).status == 404
+    assert (await client.post("/thumb", json={"chatId": CHAT, "messageId": 0})).status == 400
+    assert (await client.post("/thumb", json={"messageId": 5})).status == 400

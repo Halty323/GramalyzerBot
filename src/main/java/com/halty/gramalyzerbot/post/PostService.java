@@ -51,6 +51,7 @@ public class PostService {
         p.setBody(e.text());
         p.setHasLink(e.hasLink());
         if (e.mediaGroupId() != null) p.setMediaGroupId(e.mediaGroupId());
+        if (e.pictureFileId() != null) p.setPictureFileId(e.pictureFileId());
         posts.save(p);
     }
 

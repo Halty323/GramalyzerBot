@@ -12,8 +12,13 @@ public final class Events {
 
     private Events() {}
 
+    /** {@code pictureFileId}: the file id of the post's picture or video thumbnail, null when it has none. */
     public record ChannelPost(long chatId, int messageId, Instant date, boolean edited, PostKind kind, String text,
-                              boolean hasLink, String mediaGroupId) {}
+                              boolean hasLink, String mediaGroupId, String pictureFileId) {
+        public ChannelPost(long chatId, int messageId, Instant date, boolean edited, PostKind kind, String text, boolean hasLink, String mediaGroupId) {
+            this(chatId, messageId, date, edited, kind, text, hasLink, mediaGroupId, null);
+        }
+    }
 
     /** Reaction totals of a channel post. {@code breakdown} looks like "🔥:12,👍:5". */
     public record Reactions(long chatId, int messageId, int total, String breakdown) {}

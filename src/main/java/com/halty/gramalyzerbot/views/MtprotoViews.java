@@ -116,6 +116,30 @@ public class MtprotoViews {
         }
     }
 
+    /**
+     * A small picture of one message (a photo's ~320px size, a video's thumbnail), for post lists; empty when the
+     * reader is off, can't see the channel or the message has no picture.
+     */
+    public Optional<byte[]> thumb(Long chatId, String username, long messageId) {
+        if (!enabled()) return Optional.empty();
+        ObjectNode body = json.createObjectNode();
+        if (chatId != null) body.put("chatId", chatId);
+        if (username != null && !username.isBlank()) body.put("username", username.replaceFirst("^@", ""));
+        body.put("messageId", messageId);
+        try {
+            HttpResponse<byte[]> res = http.send(request("/thumb").timeout(Duration.ofSeconds(30))
+                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            return res.statusCode() == 200 && res.body().length > 0 ? Optional.of(res.body()) : Optional.empty();
+        } catch (IOException e) {
+            log.debug("No picture of message {} from the views reader: {}", messageId, e.toString());
+            return Optional.empty();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        }
+    }
+
     private HttpRequest.Builder request(String path) {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url + path)).timeout(Duration.ofSeconds(10));
         if (!secret.isEmpty()) b.header("X-Reader-Secret", secret);

@@ -26,11 +26,19 @@ public final class Models {
     public record Post(String id, String channelId, String title, String body, String status, Instant scheduledAt,
                        Long views, long reactions, Long shares, String category,
                        String deliveryState, Long telegramMessageId, String deliveryError,
-                       List<MediaRef> media, List<LinkButton> buttons, boolean silent, boolean pin, List<Integer> repostOf) {
+                       List<MediaRef> media, List<LinkButton> buttons, boolean silent, boolean pin, List<Integer> repostOf,
+                       Long comments, PostPicture picture) {
         public Post {
             media = media == null ? List.of() : List.copyOf(media);
             buttons = buttons == null ? List.of() : List.copyOf(buttons);
             repostOf = repostOf == null ? List.of() : List.copyOf(repostOf);
+        }
+        /** A post as it is stored; comments and picture are filled in when the workspace is loaded. */
+        public Post(String id, String channelId, String title, String body, String status, Instant scheduledAt,
+                    Long views, long reactions, Long shares, String category,
+                    String deliveryState, Long telegramMessageId, String deliveryError,
+                    List<MediaRef> media, List<LinkButton> buttons, boolean silent, boolean pin, List<Integer> repostOf) {
+            this(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf, null, null);
         }
         /** A text post without media, buttons or options. */
         public Post(String id, String channelId, String title, String body, String status, Instant scheduledAt,
@@ -39,16 +47,22 @@ public final class Models {
             this(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, List.of(), List.of(), false, false, List.of());
         }
         public Post withDelivery(String status, String deliveryState, Long telegramMessageId, String deliveryError) {
-            return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf);
+            return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf, comments, picture);
         }
         public Post withText(String title, String body) {
-            return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf);
+            return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf, comments, picture);
         }
-        public Post withCounters(Long views, long reactions, Long shares) {
-            return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf);
+        public Post withCounters(Long views, long reactions, Long shares, Long comments, PostPicture picture) {
+            return new Post(id, channelId, title, body, status, scheduledAt, views, reactions, shares, category, deliveryState, telegramMessageId, deliveryError, media, buttons, silent, pin, repostOf, comments, picture);
         }
         public boolean repost() {return !repostOf.isEmpty();}
     }
+    /**
+     * The picture a post list shows next to a post. url: an address under /api (an uploaded picture, or the post's
+     * picture from Telegram), null when there is nothing to show yet (an uploaded video before it goes out); video: the
+     * first item is a video or GIF; count: how many pictures and videos the post has (an album has several).
+     */
+    public record PostPicture(String url, boolean video, int count) {}
     /** media, buttons, silent, pin and repostOf left out (null) keep what the post had, so older clients don't wipe them. */
     public record PostInput(@NotBlank String channelId, @NotBlank @Size(max=180) String title,
                             @NotNull @Size(max=4096) String body,

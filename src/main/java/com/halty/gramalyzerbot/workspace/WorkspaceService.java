@@ -20,16 +20,18 @@ public class WorkspaceService {
     public Workspace workspace() {
         List<Channel> channels = store.channels(); List<Post> posts = store.posts();
         PostViews pv = demo ? null : views.getIfAvailable();
-        if (pv == null) return new Workspace(channels, posts, demo, store.history(), botEnabled, demo ? demoViews(channels, posts) : Map.of());
+        if (pv == null) return new Workspace(channels, withViews(null, channels, posts), demo, store.history(), botEnabled, demo ? demoViews(channels, posts) : Map.of());
         return new Workspace(channels, withViews(pv, channels, posts), demo, store.history(), botEnabled, liveViews(pv, channels));
     }
     /**
-     * Published posts get the views, forwards and reactions the bot last read for their Telegram message; everything
-     * else has no views yet (null), so the website shows "not known" instead of a made-up 0.
+     * Published posts get the views, forwards, reactions and comments the bot last read for their Telegram message;
+     * everything else has no views yet (null), so the website shows "not known" instead of a made-up 0. Every post gets
+     * the picture a post list shows next to it. Without the bot's readings (pv null) only pictures are added, and the
+     * demo's sample posts get sample comment counts.
      */
-    private static List<Post> withViews(PostViews pv, List<Channel> channels, List<Post> posts) {
+    private List<Post> withViews(PostViews pv, List<Channel> channels, List<Post> posts) {
         Map<String, Map<Long, PostViews.Counters>> byChannel = new HashMap<>();
-        for (Channel c : channels) {
+        if (pv != null) for (Channel c : channels) {
             if (c.telegramChatId() == null) continue;
             List<Long> ids = posts.stream().filter(p -> p.channelId().equals(c.id()) && p.telegramMessageId() != null).map(Post::telegramMessageId).toList();
             if (!ids.isEmpty()) byChannel.put(c.id(), pv.of(c.telegramChatId(), ids));
@@ -37,10 +39,28 @@ public class WorkspaceService {
         List<Post> out = new ArrayList<>(posts.size());
         for (Post p : posts) {
             PostViews.Counters k = p.telegramMessageId() == null ? null : byChannel.getOrDefault(p.channelId(), Map.of()).get(p.telegramMessageId());
-            out.add(k == null ? p.withCounters(null, p.reactions(), null)
-                    : p.withCounters(k.views() == null ? null : k.views().longValue(), Math.max(p.reactions(), k.reactions()), k.forwards() == null ? null : k.forwards().longValue()));
+            if (pv == null) {
+                Long comments = demo && "published".equals(p.status()) ? Long.valueOf(Math.max(1, Math.round(p.reactions() / 9.0))) : null;
+                out.add(p.withCounters(p.views(), p.reactions(), p.shares(), comments, picture(p, null)));
+            } else if (k == null) out.add(p.withCounters(null, p.reactions(), null, null, picture(p, null)));
+            else out.add(p.withCounters(k.views() == null ? null : k.views().longValue(), Math.max(p.reactions(), k.reactions()), k.forwards() == null ? null : k.forwards().longValue(),
+                    k.comments() == null ? null : k.comments().longValue(), picture(p, k.picture())));
         }
         return out;
+    }
+    /**
+     * An uploaded picture shows as it is; a post in Telegram shows its picture through /api/posts/{id}/picture (see
+     * {@link PostPictures}); an uploaded video has nothing to show until it is out.
+     */
+    static PostPicture picture(Post p, PostViews.Picture seen) {
+        boolean out = "published".equals(p.status()) && p.telegramMessageId() != null;
+        String fromTelegram = "/api/posts/" + p.id() + "/picture";
+        if (!p.media().isEmpty()) {
+            MediaRef first = p.media().get(0);
+            boolean photo = "photo".equals(first.kind());
+            return new PostPicture(photo ? "/api/media/" + first.id() : out ? fromTelegram : null, !photo, p.media().size());
+        }
+        return seen == null || !out ? null : new PostPicture(fromTelegram, seen.video(), seen.count());
     }
     private static Map<String, ChannelViews> liveViews(PostViews pv, List<Channel> channels) {
         Map<String, ChannelViews> out = new LinkedHashMap<>();
