@@ -15,8 +15,8 @@ import static com.halty.gramalyzerbot.workspace.Models.*;
 @RestController
 @RequestMapping("/api")
 public class WorkspaceController {
-    private final WorkspaceService workspace; private final ChannelPhotos photos; private final WorkspaceMedia files;
-    public WorkspaceController(WorkspaceService workspace,ChannelPhotos photos,WorkspaceMedia files) {this.workspace=workspace;this.photos=photos;this.files=files;}
+    private final WorkspaceService workspace; private final ChannelPhotos photos; private final WorkspaceMedia files; private final PostPictures pictures;
+    public WorkspaceController(WorkspaceService workspace,ChannelPhotos photos,WorkspaceMedia files,PostPictures pictures) {this.workspace=workspace;this.photos=photos;this.files=files;this.pictures=pictures;}
     @GetMapping("/health") public Map<String,Object> health() {return Map.of("ok",true,"demo",workspace.workspace().demo(),"backend","spring");}
     @GetMapping("/workspace") public Workspace workspace() {return workspace.workspace();}
     @PatchMapping("/channels/{id}") public Channel settings(@PathVariable String id, @RequestBody ObjectNode body) {return workspace.settings(id,body);}
@@ -40,6 +40,13 @@ public class WorkspaceController {
         return files.file(id).map(f->{
             res.setHeader("Cache-Control","private, max-age=86400"); // an upload never changes
             return ResponseEntity.ok().contentType(MediaType.parseMediaType(f.contentType())).body(f.data());
+        }).orElseGet(()->ResponseEntity.notFound().build());
+    }
+    /** The picture a post list shows next to a post that is out in Telegram (see {@link PostPictures}). */
+    @GetMapping("/posts/{id}/picture") public ResponseEntity<byte[]> picture(@PathVariable String id, HttpServletResponse res) {
+        return pictures.of(id).map(p->{
+            res.setHeader("Cache-Control","private, max-age=86400");
+            return ResponseEntity.ok().contentType(MediaType.parseMediaType(p.type())).eTag(p.tag()).body(p.bytes());
         }).orElseGet(()->ResponseEntity.notFound().build());
     }
     @PostMapping("/posts") public ResponseEntity<Post> create(@Valid @RequestBody PostInput input) {return ResponseEntity.status(201).body(workspace.save(null,input));}

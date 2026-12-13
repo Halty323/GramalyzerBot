@@ -78,7 +78,7 @@ public record FeedPost(String id, Integer messageId, Instant postedAt, String ki
         return "[]";
     }
 
-    static List<Media> media(String json) {
+    public static List<Media> media(String json) {
         if (json == null || json.isBlank()) return List.of();
         try {
             return JSON.readValue(json, new TypeReference<List<Media>>() {});

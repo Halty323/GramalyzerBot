@@ -15,6 +15,8 @@ This small service does only that, for the backend (views/MtprotoViews.java), on
     POST /views {"chatId": -1001234567890, "username": "mychannel", "messageIds": [5, 6, 7]}
                   -> {"posts": {"5": {"views": 120, "forwards": 3, "replies": 1, "reactions": 9}}, "missing": [7],
                       "via": "bot"}
+    POST /thumb {"chatId": -1001234567890, "username": "mychannel", "messageId": 5}
+                  -> a small JPEG of the post's picture (a photo's ~320px size, a video's thumbnail), 404 without one
 
 chatId (a Bot API channel id) or username is needed; with both, the bot reads by id and the account by username.
 It needs TELEGRAM_API_ID and TELEGRAM_API_HASH, which anyone gets for free at https://my.telegram.org ->
@@ -37,6 +39,8 @@ BATCH = 100
 # A request may ask for this many ids at once; the backend asks for far fewer.
 MAX_IDS = 2000
 USERNAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
+# Post lists show pictures small; this width still looks sharp on a phone.
+THUMB_WIDTH = 320
 
 
 class NoAccess(Exception):
@@ -65,6 +69,17 @@ def counters(message) -> dict | None:
     if results is not None:
         reactions = sum(getattr(r, "count", 0) or 0 for r in results)
     return {"views": views, "forwards": forwards, "replies": replies, "reactions": reactions}
+
+
+def pick_thumb(message):
+    """The size of a post's picture to send: the smallest one at least THUMB_WIDTH wide, else the widest; None if none."""
+    photo, doc = getattr(message, "photo", None), getattr(message, "document", None)
+    sizes = list(getattr(photo, "sizes", None) or []) if photo is not None else list(getattr(doc, "thumbs", None) or []) if doc is not None else []
+    sizes = [s for s in sizes if isinstance(getattr(s, "w", None), int)]  # leaves out the tiny inline previews
+    if not sizes:
+        return None
+    wide = [s for s in sizes if s.w >= THUMB_WIDTH]
+    return min(wide, key=lambda s: s.w) if wide else max(sizes, key=lambda s: s.w)
 
 
 def no_access(e: Exception) -> bool:
@@ -167,6 +182,18 @@ class Client:
                         found[str(m)] = c
         return found, missing
 
+    async def thumb(self, chat_id: int | None, username: str | None, message_id: int) -> bytes | None:
+        from telethon import functions, types
+
+        async with self.lock:
+            channel = await self.channel(chat_id, username)
+            res = await self.client(functions.channels.GetMessagesRequest(channel=channel, id=[types.InputMessageID(message_id)]))
+            message = next((m for m in getattr(res, "messages", []) if getattr(m, "id", None) == message_id), None)
+            size = None if message is None else pick_thumb(message)
+            if size is None:
+                return None
+            return await self.client.download_media(message, file=bytes, thumb=size) or None
+
 
 class Reader:
     """The bot first, then the person's account (if any) for what the bot can't read."""
@@ -198,6 +225,24 @@ class Reader:
             try:
                 found, missing = await c.read(chat_id, username, ids)
                 return found, missing, c.kind
+            except Exception as e:  # noqa: BLE001
+                if not no_access(e):
+                    raise
+                errors.append(f"{c.kind}: {type(e).__name__}")
+        if not started:
+            raise RuntimeError(self.bot.reason or (self.user.reason if self.user else None) or "not signed in")
+        raise NoAccess(", ".join(errors) or "no access")
+
+    async def thumb(self, chat_id: int | None, username: str | None, message_id: int) -> bytes | None:
+        """The first reader that can see the channel answers; raises like read()."""
+        errors = []
+        started = False
+        for c in self.clients():
+            if not await c.start():
+                continue
+            started = True
+            try:
+                return await c.thumb(chat_id, username, message_id)
             except Exception as e:  # noqa: BLE001
                 if not no_access(e):
                     raise
@@ -255,9 +300,32 @@ def app(reader: Reader, secret: str | None = None) -> web.Application:
             return web.json_response({"error": type(e).__name__, "reason": str(e)}, status=502)
         return web.json_response({"posts": found, "missing": missing, "via": via})
 
+    async def thumb(request: web.Request):
+        if not allowed(request):
+            return web.json_response({"error": "forbidden"}, status=403)
+        try:
+            body = await request.json()
+            message_id = body.get("messageId") if isinstance(body, dict) else None
+            chat_id, username, _ = parse_request({**body, "messageIds": [message_id]})
+        except Exception as e:  # noqa: BLE001 - bad JSON or bad fields
+            return web.json_response({"error": str(e)}, status=400)
+        try:
+            data = await reader.thumb(chat_id, username, message_id)
+        except NoAccess as e:
+            return web.json_response({"error": "no_access", "reason": str(e)}, status=403)
+        except RuntimeError as e:
+            return web.json_response({"error": "not_ready", "reason": str(e)}, status=503)
+        except Exception as e:  # noqa: BLE001
+            log.info("Picture of %s/%s failed: %s: %s", chat_id or username, message_id, type(e).__name__, e)
+            return web.json_response({"error": type(e).__name__, "reason": str(e)}, status=502)
+        if not data:
+            return web.json_response({"error": "no_picture"}, status=404)
+        return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
     a = web.Application(client_max_size=256 * 1024)
     a.router.add_get("/health", health)
     a.router.add_post("/views", views)
+    a.router.add_post("/thumb", thumb)
     return a
 
 

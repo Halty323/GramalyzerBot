@@ -44,6 +44,10 @@ public class Post {
     @Column(name = "media_group_id")
     private String mediaGroupId;
 
+    /** Telegram's file id of the post's picture (a photo's ~320px size, a video's thumbnail); null when it has none or came before. */
+    @Column(name = "picture_file_id")
+    private String pictureFileId;
+
     @Column(nullable = false)
     private int reactions;
 
