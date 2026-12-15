@@ -59,7 +59,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let up_next = card(
         column![
-            dir_row(rtl, vec![section(app, app.t("dash.up_next"), None), hspace(), button(small(app.t("dash.open_planner"))).style(theme::link).padding(0).on_press(Message::Navigate(Page::Planner)).into()]).align_y(Alignment::Center),
+            dir_row(rtl, vec![section(app, app.t("dash.up_next"), None), button(small(app.t("dash.open_planner"))).style(theme::link).padding(0).on_press(Message::Navigate(Page::Planner)).into()]).align_y(Alignment::Center),
             if queued.is_empty() { column![muted(app.t("dash.queue_empty"))] } else { column(queued.iter().take(5).map(|p| post_row(app, p))).spacing(4) }
         ]
         .spacing(10),
@@ -70,7 +70,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     top.sort_by_key(|p| std::cmp::Reverse(if known { p.views.unwrap_or(-1) } else { p.reactions }));
     let top_posts = card(
         column![
-            dir_row(rtl, vec![section(app, app.t("dash.top_posts"), None), hspace(), button(small(app.t("dash.library"))).style(theme::link).padding(0).on_press(Message::Navigate(Page::Studio)).into()]).align_y(Alignment::Center),
+            dir_row(rtl, vec![section(app, app.t("dash.top_posts"), None), button(small(app.t("dash.library"))).style(theme::link).padding(0).on_press(Message::Navigate(Page::Studio)).into()]).align_y(Alignment::Center),
             if top.is_empty() { column![muted(app.t("dash.no_published"))] } else { column(top.iter().take(5).map(|p| post_row(app, p))).spacing(4) }
         ]
         .spacing(10),
@@ -79,7 +79,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let draft_card = card(
         column![
-            dir_row(rtl, vec![section(app, app.t("dash.drafts"), None), hspace(), badge(i.num(drafts.len() as i64), "muted")]).align_y(Alignment::Center),
+            dir_row(rtl, vec![section(app, app.t("dash.drafts"), None), badge(i.num(drafts.len() as i64), "muted")]).align_y(Alignment::Center),
             if drafts.is_empty() { column![muted(app.t("dash.no_drafts"))] } else { column(drafts.iter().take(4).map(|p| post_row(app, p))).spacing(4) },
             dir_row(rtl, vec![
                 btn(Some(Icon::Sparkles), app.t("dash.plan_week"), theme::soft, Some(Message::PlanPanel(true))).into(),
@@ -130,7 +130,8 @@ fn audience_chart<'a>(app: &'a App, channels: &[&crate::model::Channel]) -> Elem
         return container(column![icon_tinted(Icon::Chart, 22, "muted"), strong(app.t("aud.empty_title")), muted(app.t("aud.empty_text"))].spacing(6).align_x(Alignment::Center)).center_x(Length::Fill).height(210).center_y(210).into();
     }
     let labels = points.iter().map(|(d, _)| i.day_month(&d.and_hms_opt(12, 0, 0).unwrap().and_local_timezone(Local).unwrap())).collect::<Vec<_>>();
-    let tips = points.iter().zip(&labels).map(|((_, v), l)| format!("{l} · {}", i.num(*v as i64))).collect();
+    // The mark after the date keeps the count out of an Arabic or Persian month name's run, so "24 نوفمبر · 48,429" doesn't come out as "24 48,429 · نوفمبر".
+    let tips = points.iter().zip(&labels).map(|((_, v), l)| format!("{l}\u{200E} · {}", i.num(*v as i64))).collect();
     canvas(LineChart { values: points.iter().map(|p| p.1).collect(), labels, tips, format: |v| crate::i18n::I18n::new("en").compact(v) }).width(Length::Fill).height(220).into()
 }
 
@@ -138,7 +139,8 @@ fn next_card(app: &App) -> Element<'_, Message> {
     let i = &app.i18n;
     let channel = app.focus_channel();
     let insight = channel.and_then(|c| app.insights.get(&c.id)).and_then(|r| r.as_ref().ok());
-    let mut body = column![row![icon_tinted(Icon::Zap, 13, "accent"), eyebrow(app.t("rhythm.eyebrow"))].spacing(6).align_y(Alignment::Center)].spacing(10);
+    let rtl = app.rtl();
+    let mut body = column![dir_row(rtl, vec![icon_tinted(Icon::Zap, 13, "accent"), eyebrow(app.t("rhythm.eyebrow")).into()]).spacing(6).align_y(Alignment::Center)].spacing(10).align_x(start(rtl)).width(Length::Fill);
     match (channel, insight) {
         (Some(c), Some(ins)) if ins.status == "ready" && !ins.suggestions.is_empty() => {
             let s = &ins.suggestions[0];

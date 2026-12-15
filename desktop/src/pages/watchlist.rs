@@ -9,14 +9,17 @@ use crate::view::tracked_avatar;
 use iced::widget::{button, canvas, column, container, row, text_input};
 use iced::{Alignment, Element, Length, Padding};
 
+const TREND: f32 = 72.0;
+const ACTIONS: f32 = 100.0;
+/// Sortable columns: the channel takes what's left, the rest are fixed so the rows line up under the header.
 const COLUMNS: [(Sort, &str, u16); 7] = [
     (Sort::Title, "watch.col.channel", 0),
-    (Sort::Subscribers, "watch.col.subscribers", 110),
-    (Sort::Change, "watch.col.change", 90),
-    (Sort::Views, "watch.col.views", 90),
+    (Sort::Subscribers, "watch.col.subscribers", 96),
+    (Sort::Change, "watch.col.change", 80),
+    (Sort::Views, "watch.col.views", 80),
     (Sort::Er, "watch.col.err", 70),
-    (Sort::PerDay, "watch.col.per_day", 80),
-    (Sort::Last, "watch.col.last", 100),
+    (Sort::PerDay, "watch.col.per_day", 70),
+    (Sort::Last, "watch.col.last", 96),
 ];
 
 fn key(s: &TrackedSummary, col: Sort) -> Option<f64> {
@@ -89,7 +92,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
                     _ => i.tv("watch.per_day", &[("n", &i.dec(s.posts_per_day.unwrap_or(0.0), 1))]),
                 };
                 Some(
-                    button(dir_row(rtl, vec![container(icon_tinted(ic, 17, "accent")).center(38).style(theme::badge("accent")).into(), column![small(app.t(label)), strong(s.title.clone()), tinted(line, "accent").size(12)].spacing(2).into()]).spacing(12).align_y(Alignment::Center))
+                    button(dir_row(rtl, vec![container(icon_tinted(ic, 17, "accent")).center(38).style(theme::badge("accent")).into(), column![small(app.t(label)), strong(s.title.clone()), tinted(line, "accent").size(12)].spacing(2).align_x(start(rtl)).width(Length::Fill).into()]).spacing(12).align_y(Alignment::Center))
                         .padding(14)
                         .width(Length::Fill)
                         .style(theme::tile)
@@ -101,7 +104,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         page = page.push(dir_row(rtl, cards).spacing(14));
     }
 
-    let mut table = column![dir_row(rtl, vec![section(app, app.t("watch.title"), Some(app.t("watch.text"))), hspace(), btn(Some(Icon::Sparkles), app.t("watch.ai_compare"), theme::soft, (!w.ai.running && !rows.is_empty()).then_some(Message::WatchAi)).into()]).align_y(Alignment::Center)].spacing(10);
+    let mut table = column![dir_row(rtl, vec![section(app, app.t("watch.title"), Some(app.t("watch.text"))), btn(Some(Icon::Sparkles), app.t("watch.ai_compare"), theme::soft, (!w.ai.running && !rows.is_empty()).then_some(Message::WatchAi)).into()]).align_y(Alignment::Center)].spacing(10);
     if let Some(out) = ai_output(app, &w.ai, AiSlot::Watchlist, 360.0) {
         table = table.push(out);
     }
@@ -117,7 +120,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
             let c = container(b);
             if *width == 0 { c.width(Length::Fill).into() } else { c.width(*width as f32).into() }
         })
-        .chain([container(small(app.t("watch.col.trend"))).width(90).into(), container(gap(0.0)).width(110).into()])
+        .chain([container(small(app.t("watch.col.trend"))).width(TREND).into(), container(gap(0.0)).width(ACTIONS).into()])
         .collect();
     table = table.push(dir_row(rtl, header_cells).spacing(8).align_y(Alignment::Center)).push(hr());
     for s in rows {
@@ -126,13 +129,17 @@ pub fn view(app: &App) -> Element<'_, Message> {
         if s.verified {
             name.push(icon_tinted(Icon::Verified, 13, "accent"));
         }
-        if s.demo {
-            name.push(badge(app.t("app.sample"), "muted"));
-        }
+
         if let Some(e) = &s.error {
             name.push(with_tip(icon_tinted(Icon::Alert, 13, "warning"), app.t(&format!("err.{e}"))));
         }
-        let who = button(dir_row(rtl, vec![tracked_avatar(app, s, 34.0), column![dir_row(rtl, name).spacing(6).align_y(Alignment::Center), small(format!("@{}", s.username))].spacing(2).into()]).spacing(10).align_y(Alignment::Center)).padding(4).style(theme::list_item(false)).on_press(Message::View(Source::Public(s.username.clone())));
+        // The handle and the sample badge share the second line; a long handle breaks rather than running under the next column.
+        let mut handle = vec![small(format!("@{}", s.username)).wrapping(iced::widget::text::Wrapping::WordOrGlyph).width(Length::Fill).into()];
+        if s.demo {
+            handle.push(badge(app.t("app.sample"), "muted"));
+        }
+        let handle = dir_row(rtl, handle).spacing(6).align_y(Alignment::Center);
+        let who = button(dir_row(rtl, vec![tracked_avatar(app, s, 34.0), column![dir_row(rtl, name).spacing(6).align_y(Alignment::Center), handle].spacing(2).align_x(start(rtl)).width(Length::Fill).into()]).spacing(10).align_y(Alignment::Center)).padding(4).width(Length::Fill).style(theme::list_item(false)).on_press(Message::View(Source::Public(s.username.clone())));
         let change: Element<Message> = match s.change7 {
             Some(c) => tinted(i.signed(c), if c >= 0 { "success" } else { "danger" }).into(),
             None => body("—").into(),
@@ -150,14 +157,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
         };
         let cells: Vec<Element<Message>> = vec![
             container(who).width(Length::Fill).into(),
-            container(num(s.subscribers.map(|v| i.num(v)))).width(110).into(),
-            container(change).width(90).into(),
-            container(num(s.avg_views.map(|v| i.compact(v)))).width(90).into(),
-            container(num(s.err.map(|v| i.percent(v, 1)))).width(70).into(),
-            container(num(s.posts_per_day.map(|v| i.dec(v, 1)))).width(80).into(),
-            container(small(s.last_post.as_deref().and_then(local).map(|d| i.ago(&d)).unwrap_or_else(|| app.t("watch.never")))).width(100).into(),
-            container(canvas(Sparkline(s.series.clone())).width(80).height(26)).width(90).into(),
-            container(actions).width(110).into(),
+            container(num(s.subscribers.map(|v| i.num(v)))).width(COLUMNS[1].2 as f32).into(),
+            container(change).width(COLUMNS[2].2 as f32).into(),
+            container(num(s.avg_views.map(|v| i.compact(v)))).width(COLUMNS[3].2 as f32).into(),
+            container(num(s.err.map(|v| i.percent(v, 1)))).width(COLUMNS[4].2 as f32).into(),
+            container(num(s.posts_per_day.map(|v| i.dec(v, 1)))).width(COLUMNS[5].2 as f32).into(),
+            container(small(s.last_post.as_deref().and_then(local).map(|d| i.ago(&d)).unwrap_or_else(|| app.t("watch.never")))).width(COLUMNS[6].2 as f32).into(),
+            container(canvas(Sparkline(s.series.clone())).width(TREND - 8.0).height(26)).width(TREND).into(),
+            container(actions).width(ACTIONS).into(),
         ];
         table = table.push(dir_row(rtl, cells).spacing(8).align_y(Alignment::Center));
     }

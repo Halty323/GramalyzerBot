@@ -24,7 +24,8 @@ pub fn section<'a>(app: &App, title: String, subtitle: Option<String>) -> Elemen
     if let Some(s) = subtitle {
         c = c.push(small(s));
     }
-    container(c).align_x(start(app.rtl())).into()
+    // Fill the width so the heading sits at the start edge on its own too (the right one in Arabic and Persian).
+    container(c.align_x(start(app.rtl()))).align_x(start(app.rtl())).width(Length::Fill).into()
 }
 
 pub fn status_badge<'a>(app: &App, p: &Post) -> Element<'a, Message> {
