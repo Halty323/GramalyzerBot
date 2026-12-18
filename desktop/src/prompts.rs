@@ -38,14 +38,31 @@ pub fn language_name(code: &str) -> &'static str {
     }
 }
 
-const ROLE: &str = "You are the content strategist and copywriter inside Gramalyzer Studio, a tool for running Telegram channels. \
+const ROLE: &str = "You work inside Gramalyzer Studio, a tool for running Telegram channels. \
 Telegram posts are sent as plain text: never use Markdown (no **bold**, no # headings, no [links](…)); emoji and line breaks are fine. \
-A post's text may be at most 4096 characters. Be concrete and specific; avoid clichés and filler.";
+A post's text may be at most 4096 characters.";
+
+/// Who writes when the answer is a post: the admin, not a marketer.
+const WRITER: &str = "You write posts for this channel as if you were its admin. What you write is published as it is, next to the admin's own posts, \
+so readers must not be able to tell it apart from them. Sounding like an AI or a marketer is the worst mistake you can make.";
 
 const FIT: &str = "Everything you write must fit this channel: its subject and audience, as the name, description and posts above show. \
 Do not drift into generic topics (marketing, growth, AI, productivity, motivation) unless the channel is about them. \
-Write posts the way the channel's own posts are written: similar length, structure, emoji and hashtag habits, and voice. \
 Reuse the channel's hashtags rather than inventing new ones.";
+
+/// How a post should read so people would actually publish it. Models default to marketing copy (a hook, hype words,
+/// an emoji per line, a question at the end); the channel's own posts are the cure, so they win over every rule here.
+/// The same text as HUMAN in the website (src/ai/prompts.ts); keep the two in step.
+pub const HUMAN: &str = r#"How to write like the admin, not like an AI:
+- The channel's own posts above are the template. Match their length, how they open and end, their punctuation, capitalisation, emoji, slang and quirks, even where that breaks a rule of good writing. Where these rules and the posts disagree, the posts win.
+- One point per post, said plainly, the way you'd tell it to someone who already reads the channel. Start with the point or the news itself, not a warm-up, a teaser or a question.
+- Be specific: what happened, names, numbers, places, prices, dates. Short concrete words beat impressive ones.
+- Never invent facts, numbers, quotes, prices, results or events. If the post needs a detail you don't have, put a placeholder in square brackets, like [price], for the admin to fill in.
+- No AI tells. Never write phrases like "In today's fast-paced world", "Let's dive in", "Here's the thing", "game-changer", "unlock", "elevate", "unleash", "delve", "journey", "ever-evolving", "seamless", "it's not just X, it's Y", "Imagine…", "Did you know…?", "Buckle up", "Stay tuned", "Don't miss out", "Drop a comment below", "Let me know in the comments", "What do you think? 👇". In Russian or Ukrainian: "В современном мире", "Давайте разберёмся", "Ни для кого не секрет", "Друзья,", "не просто X, а Y", "Пишите в комментариях", "А вы что думаете?", "Погнали!", "ключ к успеху", "Ставьте реакции". Avoid the same clichés in every other language.
+- No hype, no exclamation marks the channel doesn't use, no motivational wrap-up, no moral at the end, no summary of what you just said, no lists of three adjectives, no rhetorical questions.
+- Emoji only as the channel uses them: never one at the start of every line, never as bullet points, never a row of them. Hashtags only if the channel's posts have them.
+- In English, don't use the long dash (—); use a comma, a full stop or brackets.
+- Stop when the point is made. End with a question or a call to action only if the channel's posts usually do."#;
 
 /// How many of the channel's posts go into a prompt as examples, how much of each, and of all of them together.
 const EXAMPLES: usize = 10;
@@ -326,6 +343,11 @@ about the kind of thing its pictures show. Never turn that into a long text post
 pub const PICTURE_MARK: &str = "🖼";
 
 fn system(ctx: &Context, extra: &str) -> ChatMessage {
+    system_for(ctx, extra, false)
+}
+
+/// The system prompt; writes adds who writes and how, for answers that are posts.
+fn system_for(ctx: &Context, extra: &str, writes: bool) -> ChatMessage {
     let about = describe(ctx);
     let fit = match ctx.channel {
         Some(_) if is_picture_channel(ctx) => format!("{FIT}\n{PICTURES}"),
@@ -338,25 +360,43 @@ fn system(ctx: &Context, extra: &str) -> ChatMessage {
     } else {
         format!("Write in {} unless asked otherwise.", ctx.language)
     };
-    ChatMessage::system(format!("{ROLE}\n\n{about}\n{fit}\n{language}\n{extra}"))
+    let role = if writes { format!("{ROLE} {WRITER}") } else { ROLE.to_string() };
+    let human = if writes { format!("\n\n{HUMAN}") } else { String::new() };
+    ChatMessage::system(format!("{role}\n\n{about}\n{fit}{human}\n{language}\n{extra}"))
+}
+
+/// What each tone means in practice, so "inspiring" doesn't come back as slogans.
+fn tone_guide(tone: &str) -> String {
+    match tone {
+        "friendly" => "friendly: warm and casual, like writing to a regular reader; everyday words, contractions, no forced cheer".into(),
+        "expert" => "expert: calm and precise, like a practitioner talking to peers; specifics and reasons instead of adjectives, no jargon for show".into(),
+        "bold" => "bold: direct and opinionated; short sentences, takes a clear side, no hedging and no hype words".into(),
+        "playful" => "playful: light and witty; one joke or twist that fits the subject, not a string of puns or emoji".into(),
+        "formal" => "formal: neutral and polite; full sentences, no slang, no emoji".into(),
+        "inspiring" => "inspiring: quietly encouraging through a real example, result or detail, never slogans, pep talk or motivational clichés".into(),
+        other => other.to_string(),
+    }
 }
 
 pub fn rewrite(ctx: &Context, kind: Rewrite, title: &str, body: &str, brief: &str, tone: &str, target: &str) -> Vec<ChatMessage> {
     let only = "Answer with the post text only: no preface, no quotes around it, no explanation.";
+    let keep = "Keep the author's voice, language, facts and formatting habits; don't add emoji, hashtags, hype or a call to action the post doesn't have.";
     let task = match kind {
         Rewrite::Draft if is_picture_channel(ctx) => format!("Write a new post for this channel from the brief below: the caption, as short as the channel's captions and in their voice, then on a last line starting with \"{PICTURE_MARK} \" what picture to attach, in a few words. No preface, no quotes, no explanation.\n\nBrief: {brief}"),
-        Rewrite::Draft => format!("Write a new Telegram post for this channel from the brief below, on the channel's subject and in the style of its posts. Open with a strong first line (it is what shows in the chat list), keep paragraphs short, end with a natural call to action or question. {only}\n\nBrief: {brief}"),
-        Rewrite::Improve => format!("Edit this post to make it clearer, tighter and more engaging, keeping its meaning, facts and language. {only}"),
-        Rewrite::Shorten => format!("Cut this post to about half its length without losing the key point. {only}"),
-        Rewrite::Expand => format!("Expand this post with useful specifics, an example or a short list, staying under 1500 characters. {only}"),
-        Rewrite::Hook => format!("Rewrite only the opening (first one or two lines) so it makes people stop scrolling, then keep the rest of the post as it is. {only}"),
+        Rewrite::Draft => format!("Write a new post for this channel from the brief below, the way its admin would: on the channel's subject, about as long as its posts usually are, opening and ending the way they do. The first line shows in the chat list, so make it say something real rather than tease. {only}\n\nBrief: {brief}"),
+        Rewrite::Improve => format!("Edit this post so it reads like a good post from this channel: cut filler, clichés and anything that sounds like AI or advertising, make vague parts concrete, fix clumsy sentences. Change as little as that needs. {keep} {only}"),
+        Rewrite::Shorten => format!("Cut this post to about half its length: keep the key point and the concrete details, drop the rest. {keep} {only}"),
+        Rewrite::Expand => format!("Make this post fuller with what a reader would want to know: a concrete detail, an example, a step or a reason. No padding, no repeating the point, stay under 1500 characters, and use [placeholders] for facts you don't have. {keep} {only}"),
+        Rewrite::Hook => format!("Rewrite only the opening (the first line or two) so a subscriber scrolling the chat list wants to read on: lead with the most interesting concrete thing in the post. No clickbait, no teaser question, no \"You won't believe\". Keep the rest of the post exactly as it is. {only}"),
         Rewrite::Grammar => format!("Fix spelling, grammar and punctuation only. Do not change wording or style otherwise. {only}"),
         Rewrite::Hashtags => "Suggest 1 to 3 hashtags that label this post's subject, so readers can find similar posts in the channel. Prefer the ones it already uses; Telegram has no hashtag feed, so they don't bring new readers. Answer with the hashtags on one line, separated by spaces, nothing else.".to_string(),
-        Rewrite::Headlines => "Suggest 5 short internal titles (under 70 characters) for this post, one per line, numbered. Nothing else.".to_string(),
-        Rewrite::Translate => format!("Translate this post into {target}, keeping its tone, emoji and line breaks; adapt idioms naturally. {only}"),
-        Rewrite::Tone => format!("Rewrite this post in a {tone} tone, keeping its facts and language. {only}"),
+        Rewrite::Headlines => "Suggest 5 short internal titles (under 70 characters) for this post, one per line, numbered. Plain and descriptive, no clickbait. Nothing else.".to_string(),
+        Rewrite::Translate => format!("Translate this post into {target} so it reads as if a native speaker wrote it for this channel: keep its tone, emoji and line breaks, use the words people really use, and adapt idioms rather than translating them word for word. {only}"),
+        Rewrite::Tone => format!("Rewrite this post in this tone: {}. Keep its facts, language and point, and still sound like this channel's admin, not an ad. {only}", tone_guide(tone)),
     };
-    let mut messages = vec![system(ctx, "")];
+    // Only drafting and rewording write new text; grammar, hashtags and titles don't need the writing rules.
+    let writes = !matches!(kind, Rewrite::Grammar | Rewrite::Hashtags | Rewrite::Headlines);
+    let mut messages = vec![system_for(ctx, "", writes)];
     if kind == Rewrite::Draft {
         messages.push(ChatMessage::user(task));
     } else {
@@ -367,7 +407,7 @@ pub fn rewrite(ctx: &Context, kind: Rewrite, title: &str, body: &str, brief: &st
 
 pub fn plan(ctx: &Context, count: usize, brief: &str) -> Vec<ChatMessage> {
     let brief = if brief.trim().is_empty() {
-        "what this channel's audience follows it for. Mix useful posts, a story or behind-the-scenes and a question to the audience, all on the channel's own subject.".to_string()
+        "what this channel's audience follows it for: the kinds of posts it already publishes, with some variety, all on the channel's own subject.".to_string()
     } else {
         brief.trim().to_string()
     };
@@ -377,11 +417,11 @@ pub fn plan(ctx: &Context, count: usize, brief: &str) -> Vec<ChatMessage> {
          [{\"title\": \"short internal title\", \"picture\": \"what the picture should show\", \"category\": \"one or two words\", \"body\": \"the caption\"}]"
     } else {
         "Every post must be on the channel's subject and read like its own posts. \
-         Write each post in full, ready to publish. Return ONLY a JSON array, no prose, like:\n\
+         Write each post in full, ready to publish, with [placeholders] for facts you don't have. Return ONLY a JSON array, no prose, like:\n\
          [{\"title\": \"short internal title\", \"category\": \"one or two words\", \"body\": \"the full post text\"}]"
     };
     vec![
-        system(ctx, "You plan content calendars. Base ideas on the channel's subject and on what the analytics show working; vary formats; never repeat a recent post."),
+        system_for(ctx, "You plan the channel's next posts. Base ideas on the channel's subject and on what the analytics show working; vary formats; never repeat a recent post. Every post body follows the writing rules above.", true),
         ChatMessage::user(format!("Plan the next {count} posts for this channel. Focus: {brief}\n{ask}")),
     ]
 }
@@ -413,7 +453,7 @@ pub fn assistant(ctx: &Context, tracked: &[TrackedSummary], history: &[ChatMessa
     } else {
         String::new()
     };
-    let mut messages = vec![system(ctx, &format!("{watch}{queue}\nYou are a helpful assistant in a chat. When you write a post, put it in full, ready to paste.{pictures}"))];
+    let mut messages = vec![system_for(ctx, &format!("{watch}{queue}\nYou are a helpful assistant in a chat. Answer plainly and briefly. When you write a post, put it in full, ready to paste, following the writing rules above.{pictures}"), true)];
     messages.extend(history.iter().rev().take(16).rev().cloned());
     messages
 }
@@ -453,6 +493,112 @@ fn opt(v: Option<i64>) -> String {
 }
 fn opt_f(v: Option<f64>) -> String {
     v.map(|v| format!("{v:.1}")).unwrap_or_else(|| "?".into())
+}
+
+/// The answer without the thinking some models (Qwen, DeepSeek) write into it; an unfinished block hides what follows.
+pub fn without_thinking(answer: &str) -> String {
+    let mut out = String::new();
+    let mut rest = answer;
+    while let Some(open) = rest.find("<think>") {
+        out.push_str(&rest[..open]);
+        match rest[open..].find("</think>") {
+            Some(close) => rest = &rest[open + close + "</think>".len()..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Text between two markers on one line, with the markers dropped: **bold** and __bold__.
+fn unwrap_pairs(line: &str, mark: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(open) = rest.find(mark) {
+        let after = &rest[open + mark.len()..];
+        match after.find(mark) {
+            Some(close) if close > 0 && !after.starts_with(char::is_whitespace) => {
+                out.push_str(&rest[..open]);
+                out.push_str(&after[..close]);
+                rest = &after[close + mark.len()..];
+            }
+            _ => {
+                out.push_str(&rest[..open + mark.len()]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// [text](https://…) as "text https://…", the way a plain-text post shows a link.
+fn unwrap_links(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(open) = rest.find('[') {
+        let tail = &rest[open + 1..];
+        let parsed = tail.find("](").and_then(|mid| {
+            let url_part = &tail[mid + 2..];
+            let end = url_part.find(')')?;
+            let url = &url_part[..end];
+            let label = &tail[..mid];
+            (!label.is_empty() && !label.contains(['[', ']']) && (url.starts_with("http://") || url.starts_with("https://")) && !url.contains(char::is_whitespace))
+                .then(|| (label, url, mid + 2 + end + 1))
+        });
+        match parsed {
+            Some((label, url, used)) => {
+                out.push_str(&rest[..open]);
+                out.push_str(label);
+                out.push(' ');
+                out.push_str(url);
+                rest = &tail[used..];
+            }
+            None => {
+                out.push_str(&rest[..open + 1]);
+                rest = tail;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Cleans what a model sends back before anyone sees it: thinking written into the answer, Markdown that Telegram would
+/// show as stars and hashes, a "Here's your post:" preface, and quotes around the whole text. [placeholders] stay.
+/// The same as tidy() in the website (src/ai/tidy.ts); keep the two in step.
+pub fn tidy(answer: &str) -> String {
+    let s = without_thinking(answer);
+    let mut lines: Vec<&str> = s.trim_start().lines().collect();
+    // "Sure! Here's the rewritten post:" and the like; "Here are 3 things we fixed:" is a post and stays.
+    if let Some(first) = lines.first() {
+        let line = first.trim().to_lowercase();
+        let opens = ["here", "sure", "okay", "ok,", "certainly", "of course"].iter().any(|w| line.starts_with(w));
+        let names = ["post", "caption", "draft", "version", "rewrite", "translation", "text"].iter().any(|w| line.contains(w));
+        if opens && line.contains("here") && names && line.ends_with(':') && line.chars().count() <= 80 && lines.len() > 1 {
+            lines.remove(0);
+        }
+    }
+    let body: Vec<String> = lines
+        .iter()
+        .map(|l| {
+            let t = l.trim_start();
+            let hashes = t.chars().take_while(|&c| c == '#').count();
+            let l = if (1..=6).contains(&hashes) && t[hashes..].starts_with(' ') { t[hashes..].trim_start() } else { l };
+            unwrap_links(&unwrap_pairs(&unwrap_pairs(l, "**"), "__"))
+        })
+        .collect();
+    let mut s = body.join("\n").trim().to_string();
+    for (l, r) in [("\"", "\""), ("“", "”"), ("«", "»")] {
+        if s.chars().count() > 2 && s.starts_with(l) && s.ends_with(r) {
+            let inner = &s[l.len()..s.len() - r.len()];
+            if !inner.contains(l) && !inner.contains(r) {
+                s = inner.trim().to_string();
+                break;
+            }
+        }
+    }
+    s
 }
 
 /// A draft and the picture it asks for: the lines marked 🖼 come out of the text.
@@ -680,5 +826,34 @@ mod tests {
     #[test]
     fn titles_from_answers() {
         assert_eq!(split_title("**Big news**\n\nWe launched.").0, "Big news");
+    }
+
+    #[test]
+    fn writing_prompts_carry_the_human_rules() {
+        let c = channel();
+        let ctx = Context { channel: Some(&c), insights: None, posts: &[], feed: &[], voice: "", look: None, language: "English".into(), language_from_posts: false };
+        for kind in [Rewrite::Draft, Rewrite::Improve, Rewrite::Hook, Rewrite::Tone, Rewrite::Expand] {
+            let m = rewrite(&ctx, kind, "", "x", "y", "inspiring", "Russian");
+            assert!(m[0].content.contains("Let's dive in") && m[0].content.contains("Давайте разберёмся") && m[0].content.contains("as if you were its admin"));
+        }
+        assert!(!rewrite(&ctx, Rewrite::Grammar, "", "x", "", "", "")[0].content.contains("dive in"));
+        assert!(plan(&ctx, 3, "")[0].content.contains("writing rules"));
+        assert!(assistant(&ctx, &[], &[ChatMessage::user("hi")])[0].content.contains("Let's dive in"));
+        assert!(!compare(&ctx, &[])[0].content.contains("dive in"));
+        assert!(rewrite(&ctx, Rewrite::Tone, "", "x", "", "inspiring", "")[1].content.contains("never slogans"));
+        assert!(!rewrite(&ctx, Rewrite::Draft, "", "", "y", "", "")[1].content.contains("call to action or question"));
+    }
+
+    #[test]
+    fn answers_are_tidied() {
+        assert_eq!(tidy("<think>plan it</think>\nNew **menu** is out: [price]"), "New menu is out: [price]");
+        assert_eq!(tidy("Here is your post:\n\"Fresh bread at 7\""), "Fresh bread at 7");
+        assert_eq!(tidy("## Big news\nSee [the list](https://t.me/x/1)"), "Big news\nSee the list https://t.me/x/1");
+        assert_eq!(tidy("<think>still thinking about"), "");
+        assert_eq!(tidy("Here are 3 things we fixed:\n- the oven"), "Here are 3 things we fixed:\n- the oven");
+        assert_eq!(tidy("«Цитата» и ещё «одна»"), "«Цитата» и ещё «одна»");
+        assert_eq!(tidy("Вот что я понял:\nтекст"), "Вот что я понял:\nтекст");
+        assert_eq!(tidy("#tag ** not bold"), "#tag ** not bold");
+        assert_eq!(crate::ai::parse_plan("<think>[draft]</think>[{\"title\":\"a\",\"body\":\"**Hi** there\"}]").unwrap()[0].body, "Hi there");
     }
 }

@@ -38,7 +38,8 @@ pub const PRESETS: &[Preset] = &[
         key_url: "https://console.groq.com/keys",
         free_tier: "Free, no card: 30 requests/min, 1,000/day, 8K tokens/min, 200K tokens/day. Very fast.",
         needs_key: true,
-        vision: "meta-llama/llama-4-scout-17b-16e-instruct",
+        // Groq shut down Llama 4 Scout in July 2026 and recommends Qwen 3.8 27B for pictures.
+        vision: "qwen/qwen3.8-27b",
     },
     Preset {
         id: "openrouter",
@@ -123,7 +124,16 @@ impl AiConfig {
     }
     /// The model for pictures in use, empty when pictures are not looked at.
     pub fn vision(&self) -> &str {
-        self.vision_model.as_deref().unwrap_or(preset(&self.provider).vision).trim()
+        let model = self.vision_model.as_deref().unwrap_or(preset(&self.provider).vision).trim();
+        retired_vision(model).unwrap_or(model)
+    }
+}
+
+/// Vision models a provider has shut down, and what replaces them in saved settings.
+fn retired_vision(model: &str) -> Option<&'static str> {
+    match model {
+        "meta-llama/llama-4-scout-17b-16e-instruct" => Some("qwen/qwen3.8-27b"),
+        _ => None,
     }
 }
 
@@ -276,7 +286,7 @@ pub async fn look(cfg: AiConfig, prompt: String, urls: Vec<String>) -> Result<St
         content.push(serde_json::json!({"type": "image_url", "image_url": {"url": src}}));
     }
     let model = cfg.vision().to_string();
-    collect(stream_json(AiConfig { model, ..cfg }, serde_json::json!([{"role": "user", "content": content}]), 0.3)).await.map(|s| s.trim().to_string())
+    collect(stream_json(AiConfig { model, ..cfg }, serde_json::json!([{"role": "user", "content": content}]), 0.3)).await.map(|s| crate::prompts::tidy(&s))
 }
 
 /// The model ids the endpoint offers (GET /models), to pick from in settings.
@@ -334,6 +344,8 @@ pub struct PlannedPost {
 
 /// The JSON array in a model's answer, even when it wrapped it in prose or a ```json fence.
 pub fn parse_plan(answer: &str) -> Result<Vec<PlannedPost>, String> {
+    // Thinking that some models write into the answer may hold brackets of its own.
+    let answer = &crate::prompts::without_thinking(answer);
     let start = answer.find('[').ok_or("The model did not return a list of posts.")?;
     let end = answer.rfind(']').ok_or("The model did not return a list of posts.")?;
     if end <= start {
@@ -341,7 +353,7 @@ pub fn parse_plan(answer: &str) -> Result<Vec<PlannedPost>, String> {
     }
     let posts: Vec<PlannedPost> = serde_json::from_str(&answer[start..=end]).map_err(|e| format!("Could not read the plan: {e}"))?;
     // A picture post may have no caption at all.
-    let posts: Vec<_> = posts.into_iter().filter(|p| !p.body.trim().is_empty() || !p.picture.trim().is_empty()).collect();
+    let posts: Vec<_> = posts.into_iter().map(|p| PlannedPost { body: crate::prompts::tidy(&p.body), ..p }).filter(|p| !p.body.trim().is_empty() || !p.picture.trim().is_empty()).collect();
     if posts.is_empty() { Err("The plan was empty.".into()) } else { Ok(posts) }
 }
 
@@ -366,7 +378,9 @@ mod tests {
         assert!(cfg.ready());
         // the provider's model for pictures until one is chosen, and none when it is cleared
         let groq = AiConfig { provider: "groq".into(), ..cfg.clone() };
-        assert_eq!(groq.vision(), "meta-llama/llama-4-scout-17b-16e-instruct");
+        assert_eq!(groq.vision(), "qwen/qwen3.8-27b");
+        // a model Groq shut down, saved before, is replaced
+        assert_eq!(AiConfig { vision_model: Some("meta-llama/llama-4-scout-17b-16e-instruct".into()), ..groq.clone() }.vision(), "qwen/qwen3.8-27b");
         assert_eq!(AiConfig { vision_model: Some(" ".into()), ..groq }.vision(), "");
         assert_eq!(cfg.vision(), "");
     }
