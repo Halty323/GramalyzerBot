@@ -99,7 +99,9 @@ pub enum AiSlot {
 #[derive(Debug, Default)]
 pub struct AiRun {
     pub running: bool,
+    /// The answer so far, tidied (prompts::tidy) from `raw` as each piece arrives.
     pub output: String,
+    raw: String,
     pub error: Option<String>,
     /// Bumped on every new request so a cancelled stream's late pieces are dropped.
     pub generation: u64,
@@ -110,6 +112,7 @@ impl AiRun {
         self.generation += 1;
         self.running = true;
         self.output.clear();
+        self.raw.clear();
         self.error = None;
         self.generation
     }
@@ -1294,7 +1297,10 @@ impl App {
                             self.assistant.history.push(ChatMessage::assistant(answer));
                         }
                     }
-                    Ok(p) => run.output.push_str(&p),
+                    Ok(p) => {
+                        run.raw.push_str(&p);
+                        run.output = prompts::tidy(&run.raw);
+                    }
                     Err(e) => {
                         run.running = false;
                         run.error = Some(e);

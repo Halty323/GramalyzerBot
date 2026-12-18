@@ -74,7 +74,7 @@ These free tiers work with Studio. They were checked in October 2026 and change 
 
 | Provider | Free tier | Default model | Model for pictures | Get a key |
 |---|---|---|---|---|
-| **Groq** (default) | No card. 30 requests/min, 1,000/day, 8K tokens/min, 200K tokens/day. Very fast. | `openai/gpt-oss-120b` | `meta-llama/llama-4-scout-17b-16e-instruct` | [console.groq.com/keys](https://console.groq.com/keys) |
+| **Groq** (default) | No card. 30 requests/min, 1,000/day, 8K tokens/min, 200K tokens/day. Very fast. | `openai/gpt-oss-120b` | `qwen/qwen3.8-27b` | [console.groq.com/keys](https://console.groq.com/keys) |
 | **Google Gemini** | Free key with a Google account. Each model has its own daily quota. Outside the EU/UK, free prompts may be used to improve Google's models. | `gemini-flash-latest` | `gemini-flash-latest` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 | **OpenRouter** | Models ending in `:free` cost nothing. 20 requests/min and 50/day, or 1,000/day after a one-time $10 top-up. | `meta-llama/llama-3.3-70b-instruct:free` | `google/gemma-3-27b-it:free` | [openrouter.ai/keys](https://openrouter.ai/keys) |
 | **Cerebras** | Free trial, no card. 5 requests/min, 1M tokens/day. | `gpt-oss-120b` | — | [cloud.cerebras.ai](https://cloud.cerebras.ai/) |
